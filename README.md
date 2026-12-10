@@ -1,36 +1,71 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Shop Voice Billing
 
-## Getting Started
+A voice-to-bill and inventory web app for a two-wheeler spare-parts shop. Staff record the customer conversation in Hindi, Marathi, English or a mix. AI proposes the parts, staff confirm them, and the app creates the bill and updates stock. An owner dashboard shows stock levels, reorder suggestions and lost sales.
 
-First, run the development server:
+> Status: **MVP built (P0–P3)**: recording, AI extraction, review, billing, stock and dashboard. Next comes the pilot with real recordings. See [PLAN.md](PLAN.md) for the roadmap and [WORKFLOW.md](WORKFLOW.md) for how it works at the counter.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Features
+- 🎙️ **One-tap recording** per customer (Android Chrome), with auto-stop and a mic level meter
+- 🤖 **AI extraction**: transcript plus matched catalog items with confidence (Gemini Flash-Lite; Groq Whisper fallback)
+- ✅ **Review screen**: tick or untick items, change qty, swap matches, add missing items, choose payment mode
+- 🧾 **Bills** at customer price, with optional customer name and phone, and Cash/UPI/Credit
+- 📦 **Inventory**: stock-in, adjustments, full movement history; items at zero are kept and flagged
+- 📊 **Dashboard**: out of stock, below min qty, runs-out-soon (sales velocity), top movers, dead stock, lost sales
+- 🧠 **Learns** from staff corrections (alias memory), with an AI accuracy report
+- 👥 **Roles**: owner (everything) and staff (record, review and bill; no cost or margin)
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Tech stack
+Next.js 16 (App Router, TypeScript) · Tailwind v4 · Supabase (Postgres, Auth, Storage) · Google Gemini API · Groq API · Vercel. No own server or GPU needed: every AI model runs on free hosted APIs.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Getting started
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Prerequisites
+- Node.js 20+
+- Free accounts on Supabase, Google AI Studio (Gemini API key), Groq and Vercel
 
-## Learn More
+### Setup
+1. **Supabase**: create a free project at supabase.com.
+   - In **SQL Editor**, run `supabase/migrations/0001_init.sql`, then `0002_grants_and_hardening.sql`, then `0003_bulk_stock.sql`, then `0004_single_owner.sql`, then `0005_staff_price_lock.sql`, then `0006_owner_admin.sql`, then `0007_co_owners.sql` (in that order).
+   - Under **Authentication → Sign In / Providers → Email**, turn **off** "Confirm email" so the owner can sign in straight away.
+2. **API keys**: copy `.env.example` to `.env` and fill it in (see the table below). You need at least a Gemini key or a Groq key.
+3. **Install and load the catalog**:
+   ```bash
+   npm install
+   npm run import:csv -- --dry-run   # check the cleaning result
+   npm run import:csv                # load your private items.csv into Supabase (format: see sample-items.csv)
+   npm run dev                       # http://localhost:3000
+   ```
+4. **Owner account (once)**: in Supabase → **Authentication → Users → Add user → Create new user**, enter the owner's email and password, and tick *Auto confirm*.
+   - The first user becomes the **owner**. More owners can be added later in the app (Settings → Edit → Make owner).
+   - Turn **off** "Allow new users to sign up" under **Authentication → Sign In / Providers**.
+   - Log in to the app with that email. Owners add staff logins in **Settings**. The app has no sign-up screen.
+   - Locked out? See [RECOVERY.md](RECOVERY.md).
+5. **Stock**: items start at qty 0. Use **Stock → tap item → Stock in** to enter real counts.
 
-To learn more about Next.js, take a look at the following resources:
+Try the AI on a recording without the database: `npm run try:audio -- my-recording.webm`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Environment variables
+| Var | Where from |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project settings → API |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase → Project Settings → API Keys → publishable (`sb_publishable_…`) |
+| `SUPABASE_SECRET_KEY` | Supabase → API Keys → secret (`sb_secret_…`), **server only** |
+| `GEMINI_API_KEY` | aistudio.google.com |
+| `GROQ_API_KEY` | console.groq.com |
+| `CRON_SECRET` | any random string (protects the cleanup cron route) |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Tunable behaviour (audio retention days, bitrate, min qty, and so on) lives in `lib/config.ts`.
 
-## Deploy on Vercel
+> To test recording on a phone, use HTTPS: either a Vercel preview URL, or `npm run dev -- --experimental-https` on your LAN.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Deployment (Vercel)
+1. Push to a GitHub repo under a **personal** account (Vercel Hobby needs this).
+2. Import the repo in Vercel and add the env vars.
+3. `vercel.json` defines the daily cron (`/api/cron/cleanup`) that deletes old audio.
+4. ⚠ The Vercel Hobby plan is for non-commercial use. Review this before running the shop on it (see PLAN.md → Risks).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Project docs
+- [CLAUDE.md](CLAUDE.md): architecture, rules and conventions for contributors and AI assistants
+- [WORKFLOW.md](WORKFLOW.md): counter flow, session states, learning loop, dashboard
+- [PLAN.md](PLAN.md): decisions, risks and phased roadmap
+- `reports/`: research on free speech and AI tools and the hosting stack

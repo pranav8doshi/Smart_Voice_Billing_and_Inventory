@@ -1,0 +1,32 @@
+id , company_name, part_number            , car_model               , description                 , mrp   , discount, final_price, c_price, m_price
+ 18, hero        , 6301                   , hero                    , front and rear wheel bearing,  100  ,       10,       90   ,     100,      95
+ 20, hero        , 43450ktp900s           , PLEASURE                , REAR BREAK CABLE            ,  200  ,       10,      180   ,     200,     190
+ 21, hero        , 17920KTP305S           , PLEASURE                , ACC CABLE                   ,  250  ,       10,      225   ,     250,     240
+ 22, hero        , 17681KWA940S           , hero                    , PETROL PIPE                 ,   20  ,        0,       20   ,      20,      18
+ 23, BAJAJ       , JZ171822               , DISCOVER                , PETROL PIPE                 ,   20  ,       10,       18   ,      20,      19
+ 25, HONDA       , 17681KTE600            , SHINE                   , PETROL PIPE                 ,   50  ,       10,       45   ,      50,      48
+ 28, MOKSHA      ,                        , PASS PRO                , DRUM RUBER                  ,   80  ,       50,       40   ,      60,      50
+ 30, LUMAX       , 216HLADT               , HF                      , HEAD LIGHT ASSM             ,  500  ,       30,      350   ,     480,     420
+ 31, POWER       , SRA039                 , PULSAR/DIS              , STARTER RELAY               ,  280  ,       20,      224   ,     260,     240
+ 33, ROLON       , KIT OR F384            , UNICORN BS6             , CHAIN KIT 128L/15T/45T 4H   , 1500  ,       20,     1200   ,    1400,    1300
+ 36, Gulf Multi  ,                        ,                         , Oil                         ,  200  ,        0,      200   ,     240,     220
+ 48, HONDA       , 31600kwpd01s           , "activa 110het , 3G"    , RR                          ,  780  ,       10,      702   ,     780,       0
+ 51, Honda       , 33703kte910s           , "Shine, dream yuga"     , Taillight glass             ,  140  ,       10,      126   ,     140,       0
+ 57, HONDA       , 51410ksp911s           , UNICORN 150 ALLOY       , front fork pipe             , 1100  ,       10,      990   ,    1100,       0
+ 58, HONDA       , 53133k1kd00s           , UNICORN 160 bs6         , Handle rubber               ,   20  ,       10,       18   ,      20,       0
+ 64, HONDA       , 61220k0va00zas         , Shine bs6               , wind screen                 ,  580  ,       10,      522   ,     580,       0
+ 65, HONDA       , 61220kte650zas         , CB Shine                , wind screen                 ,  470  ,       10,      423   ,     470,       0
+ 71, HONDA       , 67111k0va00s           , Shine bs6               , visor screen                ,  550  ,       10,      495   ,     550,       0
+ 76, HONDA       , 91008kwp901s           , activa                  , bearing 6004 gear box       ,  180  ,       10,      162   ,     180,       0
+ 78, HONDA       , 15412k0nd01s           , shine 125 bs6           , oil filter                  ,   90  ,       10,       81   ,      90,       0
+ 84, HONDA       , 28300k14900s           , Dream yuga              , kick assembly               ,  390  ,       10,      351   ,     390,       0
+ 91, HONDA       , 30500k0nd01s           , Shine bs6               , ign coil                    ,  290  ,       10,      261   ,     290,       0
+128, HONDA       , 53133ksp860s           , UNICORN                 , Handle rubber               ,   20  ,       10,       18   ,      20,       0
+129, HONDA       , 53134028000s           , UNICORN                 , Handle rubber               ,   10  ,       10,        9   ,      10,       0
+227, Minda       , Sw 15003az             , Hf                      , Ign switch                  ,  390  ,       20,      312   ,     350,       0
+233, Shine       , 6301                   , All                     , Bearing   pair              ,   60  ,        0,       60   ,     150,       0
+234, Apollo      , 3.OO-18                , All                     , TT R1                       , 1500  ,        0,     1500   ,    1700,       0
+239, Bosch       , 20w40                  , All                     , Oil                         ,  140  ,        0,      140   ,     250,       0
+345, HONDA       , 22870kte900s           , SHINE                   , front brake cable           ,  160  ,       10,      144   ,     164,       0
+421, Exide       , 9LB                    , pulsar                  , Battery                     , 1500  ,        0,     1500   ,    1800,       0
+424, MRF         , 100-80-19              , Bullet                  , Tyre                        , 2200  ,        0,     2200   ,    2600,       0

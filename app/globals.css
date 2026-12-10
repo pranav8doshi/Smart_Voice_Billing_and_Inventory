@@ -1,26 +1,30 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex min-h-12 items-center justify-center rounded-xl bg-emerald-700 px-5 font-semibold text-white active:bg-emerald-800 disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 bg-white px-5 font-medium text-slate-800 active:bg-slate-100 disabled:opacity-50;
+  }
+  .btn-danger {
+    @apply inline-flex min-h-12 items-center justify-center rounded-xl bg-red-600 px-5 font-semibold text-white active:bg-red-700 disabled:opacity-50;
+  }
+  .input {
+    @apply block min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-200;
+  }
+  .card {
+    @apply rounded-2xl border border-slate-200 bg-white p-4 shadow-sm;
+  }
+  .page-title {
+    @apply px-4 pt-5 pb-3 text-xl font-bold;
+  }
+  .stepper {
+    @apply inline-flex h-12 w-12 items-center justify-center rounded-xl border border-slate-300 bg-white text-xl font-bold active:bg-slate-100;
+  }
 }

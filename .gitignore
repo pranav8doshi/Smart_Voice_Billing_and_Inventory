@@ -39,3 +39,18 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local research scratch
+.env.local
+!.env.example
+.tmp/
+
+# voice recordings / test audio (private; never commit)
+*.webm
+*.m4a
+*.mp3
+*.wav
+*.ogg
+
+# real shop catalog (buying prices / margins) — private; data lives in Supabase
+/items.csv
