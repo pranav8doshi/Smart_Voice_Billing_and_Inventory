@@ -73,7 +73,11 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
       <div className="space-y-3 px-4">
         {isOwner && (
           <div className="space-y-2">
-            <Link href="/inventory/quantity" className="btn-primary w-full">🔢 Edit quantities (many items)</Link>
+            <Link href="/inventory/purchase" className="btn-primary w-full">📥 Stock in from supplier bill</Link>
+            <div className="grid grid-cols-2 gap-2">
+              <Link href="/inventory/quantity" className="btn-secondary !px-3 text-sm">🔢 Edit quantities</Link>
+              <Link href="/inventory/excel" className="btn-secondary !px-3 text-sm">📊 Excel import / export</Link>
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <Link href="/inventory/bulk" className="btn-secondary !px-3 text-sm">✏️ Edit stock information</Link>
               <button className="btn-secondary !px-3 text-sm" onClick={() => setAdding(true)}>＋ Add new item</button>

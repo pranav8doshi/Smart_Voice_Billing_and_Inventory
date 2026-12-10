@@ -28,3 +28,7 @@ body {
     @apply inline-flex h-12 w-12 items-center justify-center rounded-xl border border-slate-300 bg-white text-xl font-bold active:bg-slate-100;
   }
 }
+
+@media print {
+  @page { size: A4; margin: 10mm; }
+}

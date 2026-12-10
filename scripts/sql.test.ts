@@ -369,3 +369,206 @@ describe("owner admin (0006)", () => {
     await db.query(`update public.profiles set disabled = false where user_id = $1`, [STAFF]);
   });
 });
+
+describe("supplier bills (0008)", () => {
+  const bill = (extra: Record<string, unknown> = {}) => JSON.stringify({
+    supplier_name: "  Shree  Auto Distributors ", invoice_no: "INV-101", invoice_date: "2026-12-01", bill_total: 1000,
+    source: "scan", update_cost: true,
+    lines: [
+      { item_id: 22, qty: 10, rate: 15, supplier_code: "17681KWA940S", code_key: "17681kwa940s", source: "ai_correct" },
+      { item_id: 30, qty: 2, rate: 330, source: "manual" },
+    ],
+    ...extra,
+  });
+
+  it("staff cannot record a purchase", async () => {
+    await db.exec("reset role");
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    await expect(db.query(`select public.record_purchase($1::jsonb)`, [bill()])).rejects.toThrow(/owner only/);
+    await db.exec("reset role");
+  });
+
+  it("owner saves a bill: stock up, movements logged, cost updated, supplier code learned", async () => {
+    await db.exec("reset role");
+    const before = await db.query<{ id: number; qty: number }>(`select id, qty from public.items where id in (22, 30) order by id`);
+    await as(OWNER);
+    await db.exec("set role authenticated");
+    const r = await db.query<{ record_purchase: number }>(`select public.record_purchase($1::jsonb)`, [bill()]);
+    const pid = Number(r.rows[0].record_purchase);
+    await db.exec("reset role");
+    const after = await db.query<{ id: number; qty: number; cost_price: string }>(
+      `select id, qty, cost_price from public.items where id in (22, 30) order by id`);
+    expect(after.rows[0].qty).toBe(before.rows[0].qty + 10);
+    expect(after.rows[1].qty).toBe(before.rows[1].qty + 2);
+    expect(Number(after.rows[0].cost_price)).toBe(15);
+    expect(Number(after.rows[1].cost_price)).toBe(330);
+    const p = await db.query<{ total: string; supplier_norm: string }>(`select total, supplier_norm from public.purchases where id = $1`, [pid]);
+    expect(Number(p.rows[0].total)).toBe(810);
+    expect(p.rows[0].supplier_norm).toBe("shree auto distributors");
+    const mv = await db.query(`select 1 from public.stock_movements where ref_id = $1`, [`P${pid}`]);
+    expect(mv.rows).toHaveLength(2);
+    const codes = await db.query(`select item_id from public.supplier_item_codes where code_key = '17681kwa940s'`);
+    expect(codes.rows).toHaveLength(1);
+  });
+
+  it("the same supplier invoice twice is refused unless confirmed", async () => {
+    await db.exec("reset role");
+    await as(OWNER);
+    await expect(db.query(`select public.record_purchase($1::jsonb)`, [bill({ supplier_name: "shree auto distributors", invoice_no: "inv-101" })]))
+      .rejects.toThrow(/DUPLICATE/);
+    const ok = await db.query(`select public.record_purchase($1::jsonb)`, [bill({ allow_duplicate: true, update_cost: false })]);
+    expect(ok.rows).toHaveLength(1);
+  });
+});
+
+describe("excel import (0009)", () => {
+  it("owner applies create / update / add atomically; staff cannot", async () => {
+    await db.exec("reset role");
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    await expect(db.query(`select public.apply_item_changes('[]'::jsonb)`)).rejects.toThrow(/owner only/);
+
+    await as(OWNER);
+    const before = await db.query<{ id: number; qty: number }>(`select id, qty from public.items where id in (18, 22) order by id`);
+    const r = await db.query<{ apply_item_changes: { created: number; updated: number; added: number } }>(
+      `select public.apply_item_changes($1::jsonb, 'stock file')`, [JSON.stringify([
+        { op: "create", fields: { brand: "NGK", description: "Spark Plug", part_number: "CR7HSA", customer_price: 120, cost_price: 80, vehicle_models: ["ALL"] }, qty: 12 },
+        { op: "update", id: 18, fields: { customer_price: 110, rack_location: "A1" }, set_qty: 9 },
+        { op: "add", id: 22, add_qty: 5 },
+      ])]);
+    expect(r.rows[0].apply_item_changes).toEqual({ created: 1, updated: 1, added: 1 });
+    await db.exec("reset role");
+    const it18 = await db.query<{ qty: number; customer_price: string; rack_location: string; description: string }>(
+      `select qty, customer_price, rack_location, description from public.items where id = 18`);
+    expect(it18.rows[0]).toMatchObject({ qty: 9, rack_location: "A1", description: "Front And Rear Wheel Bearing" });
+    expect(Number(it18.rows[0].customer_price)).toBe(110);
+    const it22 = await db.query<{ qty: number }>(`select qty from public.items where id = 22`);
+    expect(it22.rows[0].qty).toBe(before.rows[1].qty + 5);
+    const ngk = await db.query<{ qty: number }>(`select qty from public.items where part_number = 'CR7HSA'`);
+    expect(ngk.rows[0].qty).toBe(12);
+    const mv = await db.query<{ reason: string }>(`select reason from public.stock_movements where note like 'stock file%' order by id`);
+    expect(mv.rows.map((m) => m.reason).sort()).toEqual(["adjust", "purchase", "purchase"]);
+  });
+
+  it("one bad row rolls back the whole file", async () => {
+    await db.exec("reset role");
+    await as(OWNER);
+    const before = await db.query<{ qty: number }>(`select qty from public.items where id = 22`);
+    await expect(db.query(`select public.apply_item_changes($1::jsonb)`, [JSON.stringify([
+      { op: "add", id: 22, add_qty: 3 },
+      { op: "create", fields: { brand: "X", description: "No price" }, qty: 1 },
+    ])])).rejects.toThrow(/customer price/);
+    const after = await db.query<{ qty: number }>(`select qty from public.items where id = 22`);
+    expect(after.rows[0].qty).toBe(before.rows[0].qty);
+  });
+});
+
+describe("bill print + customer balance (0010)", () => {
+  const bill = (extra: Record<string, unknown>) => db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`,
+    [JSON.stringify({ lines: [{ item_id: 18, qty: 1 }], ...extra })]).then((r) => Number(r.rows[0].submit_bill));
+  const get = (id: number) => db.query<Record<string, string | null>>(
+    `select customer_address, items_total, pkg_fwd, scheme, total, previous_balance, received, balance_after from public.bills where id = $1`, [id])
+    .then((r) => Object.fromEntries(Object.entries(r.rows[0]).map(([k, v]) => [k, v == null || k === "customer_address" ? v : Number(v)])));
+
+  beforeAll(async () => {
+    await db.exec("reset role");
+    await as(OWNER);
+    await db.query(`select public.change_stock(18, 20, 'purchase')`);
+    await db.query(`update public.items set customer_price = 100, mrp = 120 where id = 18`);
+  });
+
+  it("credit bill: address saved, nothing received, balance carried to the next bill", async () => {
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    const b1 = await bill({ payment_mode: "credit", customer_name: "Ramesh", customer_phone: "98765 43210", customer_address: " Barshi " });
+    await db.exec("reset role");
+    expect(await get(b1)).toMatchObject({ customer_address: "Barshi", items_total: 100, total: 100, previous_balance: 0, received: 0, balance_after: 100 });
+
+    // Same phone written differently → same customer. Cash bill: pays this bill in full, old 100 still due.
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    const b2 = await bill({ payment_mode: "cash", customer_name: "ramesh", customer_phone: "+91-9876543210" });
+    await db.exec("reset role");
+    expect(await get(b2)).toMatchObject({ previous_balance: 100, total: 100, received: 100, balance_after: 100 });
+
+    // Pays the old balance too: received 200 → balance 0.
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    const b3 = await bill({ payment_mode: "upi", customer_phone: "9876543210", received: 200 });
+    const bal = await db.query<{ customer_balance: string }>(`select public.customer_balance(null, '9876543210')`);
+    await db.exec("reset role");
+    expect(await get(b3)).toMatchObject({ previous_balance: 100, received: 200, balance_after: 0 });
+    expect(Number(bal.rows[0].customer_balance)).toBe(0);
+  });
+
+  it("Pkg.&Fwd. and Scheme count only for the owner", async () => {
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    const s = await bill({ payment_mode: "cash", pkg_fwd: 50, scheme: 30 });
+    await as(OWNER);
+    const o = await bill({ payment_mode: "cash", pkg_fwd: 9, scheme: 20 });
+    await db.exec("reset role");
+    expect(await get(s)).toMatchObject({ pkg_fwd: 0, scheme: 0, total: 100 });
+    expect(await get(o)).toMatchObject({ items_total: 100, pkg_fwd: 9, scheme: 20, total: 89, received: 89 });
+  });
+
+  it("an unpaid amount needs a customer name or phone", async () => {
+    await db.exec("reset role");
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    await expect(bill({ payment_mode: "cash", received: 10 })).rejects.toThrow(/customer name or phone/);
+    await db.exec("reset role");
+  });
+});
+
+describe("owner-typed previous balance and line rate (0010)", () => {
+  it("owner can set previous balance and rate; staff values are ignored", async () => {
+    await db.exec("reset role");
+    await as(OWNER);
+    await db.exec("set role authenticated");
+    const o = await db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`, [JSON.stringify({
+      payment_mode: "credit", customer_name: "Old Udhaar Customer", previous_balance: 500,
+      lines: [{ item_id: 18, qty: 2, rate: 150, unit_price: 120 }],
+    })]);
+    await as(STAFF);
+    const s = await db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`, [JSON.stringify({
+      payment_mode: "credit", customer_name: "Old Udhaar Customer", previous_balance: 0,
+      lines: [{ item_id: 18, qty: 1, rate: 1, unit_price: 1 }],
+    })]);
+    await db.exec("reset role");
+    const ob = await db.query<{ previous_balance: string; total: string; balance_after: string }>(
+      `select previous_balance, total, balance_after from public.bills where id = $1`, [o.rows[0].submit_bill]);
+    expect(ob.rows[0]).toMatchObject({ previous_balance: "500.00", total: "240.00", balance_after: "740.00" });
+    const oi = await db.query<{ mrp: string; unit_price: string }>(`select mrp, unit_price from public.bill_items where bill_id = $1`, [o.rows[0].submit_bill]);
+    expect(oi.rows[0]).toMatchObject({ mrp: "150.00", unit_price: "120.00" });
+    // Staff: balance carried (740), catalog price (100) and catalog MRP (120) used.
+    const sb = await db.query<{ previous_balance: string; balance_after: string }>(
+      `select previous_balance, balance_after from public.bills where id = $1`, [s.rows[0].submit_bill]);
+    expect(sb.rows[0]).toMatchObject({ previous_balance: "740.00", balance_after: "840.00" });
+    const si = await db.query<{ mrp: string; unit_price: string }>(`select mrp, unit_price from public.bill_items where bill_id = $1`, [s.rows[0].submit_bill]);
+    expect(si.rows[0]).toMatchObject({ mrp: "120.00", unit_price: "100.00" });
+  });
+});
+
+describe("bill number + date (0010)", () => {
+  const make = (extra: Record<string, unknown>) => db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`,
+    [JSON.stringify({ payment_mode: "cash", lines: [{ item_id: 18, qty: 1 }], ...extra })]).then((r) => Number(r.rows[0].submit_bill));
+  const row = (id: number) => db.query<{ bill_no: string; bill_date: string }>(
+    `select bill_no::text, bill_date::text from public.bills where id = $1`, [id]).then((r) => r.rows[0]);
+
+  it("counts up automatically, accepts a typed number and date, refuses a used number", async () => {
+    await db.exec("reset role");
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    const next = await db.query<{ next_bill_no: string }>(`select public.next_bill_no()`);
+    const a = await make({});
+    expect((await row(a)).bill_no).toBe(String(next.rows[0].next_bill_no));
+    const b = await make({ bill_no: 5000, bill_date: "2026-12-01" });
+    expect(await row(b)).toEqual({ bill_no: "5000", bill_date: "2026-12-01" });
+    const c = await make({});
+    expect((await row(c)).bill_no).toBe("5001");
+    await expect(make({ bill_no: 5000 })).rejects.toThrow(/already used/);
+    await db.exec("reset role");
+  });
+});

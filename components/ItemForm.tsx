@@ -35,8 +35,16 @@ const CATEGORIES = ["tyre", "tube", "oil", "battery", "bearing", "chain", "cable
 const s = (v: unknown) => (v == null ? "" : String(v));
 
 /** Owner-only form: create a new item or edit all columns of an existing one. */
-export function ItemForm({ itemId, onSaved, onCancel }: { itemId: number | null; onSaved: (id: number) => void; onCancel: () => void }) {
-  const [form, setForm] = useState<FullItem | null>(itemId ? null : EMPTY);
+export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }: {
+  itemId: number | null;
+  onSaved: (id: number) => void;
+  onCancel: () => void;
+  /** Prefill for a new item (e.g. from a supplier bill line). */
+  initial?: Partial<Pick<FullItem, "brand" | "description" | "part_number" | "cost_price" | "customer_price">>;
+  /** Hide "opening stock" when the caller adds stock itself (supplier bill). */
+  hideOpeningQty?: boolean;
+}) {
+  const [form, setForm] = useState<FullItem | null>(itemId ? null : { ...EMPTY, ...initial });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -134,7 +142,7 @@ export function ItemForm({ itemId, onSaved, onCancel }: { itemId: number | null;
         {money("mechanic_price", "Mechanic price ₹")}
         {text("min_qty", "Reorder at (min qty)", { inputMode: "numeric", onChange: (e) => set("min_qty", e.target.value.replace(/\D/g, "")) })}
       </div>
-      {!form.id && text("opening_qty", "Opening stock (qty on shelf now)", {
+      {!form.id && !hideOpeningQty && text("opening_qty", "Opening stock (qty on shelf now)", {
         inputMode: "numeric", onChange: (e) => set("opening_qty", e.target.value.replace(/\D/g, "")),
       })}
 

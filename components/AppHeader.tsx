@@ -14,7 +14,7 @@ export function AppHeader() {
   }
 
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur print:hidden">
       <div className="mx-auto flex max-w-xl items-center justify-between gap-3 px-4 py-2">
         <div className="min-w-0">
           <p className="font-bold text-emerald-800">Shop Billing</p>

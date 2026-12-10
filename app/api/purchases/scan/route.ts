@@ -1,0 +1,81 @@
+import { z } from "zod";
+import { SUPPLIER_BILL_MAX_FILES, SUPPLIER_BILLS_BUCKET } from "@/lib/config";
+import { scanSupplierBill } from "@/lib/ai/billScan";
+import { resolvePurchaseLines, type PurchaseCatalogItem, type SupplierCode } from "@/lib/matching/purchase";
+import { handle, HttpError, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+
+export const maxDuration = 120;
+const BUCKET = SUPPLIER_BILLS_BUCKET;
+
+const Body = z.object({
+  files: z.array(z.object({
+    path: z.string().regex(/^\d{4}-\d{2}-\d{2}\/[\w-]+\.(jpg|png|webp|pdf)$/),
+    mime: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+  })).min(1).max(SUPPLIER_BILL_MAX_FILES),
+});
+
+/** Owner: read an uploaded supplier bill with AI and propose catalog matches for review. */
+export async function POST(req: Request) {
+  return handle(async () => {
+    await requireCaller(req, { owner: true });
+    const { files } = Body.parse(await req.json());
+    const db = supabaseAdmin();
+
+    const blobs = await Promise.all(
+      files.map(async (f) => {
+        const { data, error } = await db.storage.from(BUCKET).download(f.path);
+        if (error || !data) throw new HttpError(404, `File not found: ${f.path}`);
+        return { data: new Uint8Array(await data.arrayBuffer()), mime: f.mime };
+      }),
+    );
+
+    const [{ data: items, error: iErr }, { data: codes }] = await Promise.all([
+      db.from("items").select("id, brand, description, vehicle_models, part_number").order("id").limit(5000),
+      db.from("supplier_item_codes").select("supplier_norm, code_key, item_id, confirmations").limit(5000),
+    ]);
+    if (iErr) throw new HttpError(500, iErr.message);
+    const catalog: PurchaseCatalogItem[] = (items ?? []).map((i) => ({ ...i, id: Number(i.id) }));
+
+    // One automatic retry: transient network errors from the AI API do happen.
+    let scan;
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2 && !scan; attempt++) {
+      try {
+        scan = await scanSupplierBill(blobs, catalog, "");
+      } catch (e) {
+        lastErr = e;
+        console.error(`[purchases/scan] attempt ${attempt + 1} failed:`, e);
+      }
+    }
+    if (!scan) {
+      const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+      throw new HttpError(502, `Could not read the bill (${msg}). Try a clearer photo, or use manual entry.`);
+    }
+
+    const supplierNorm = scan.supplier_name.trim().toLowerCase().replace(/\s+/g, " ");
+    const supplierCodes: SupplierCode[] = (codes ?? [])
+      .filter((c) => c.supplier_norm === supplierNorm)
+      .map((c) => ({ code_key: c.code_key, item_id: Number(c.item_id), confirmations: c.confirmations }));
+    const lines = resolvePurchaseLines(scan.lines, catalog, supplierCodes);
+
+    // Same supplier + invoice no already saved? Warn before the owner adds stock twice.
+    let duplicate = false;
+    if (scan.invoice_no.trim()) {
+      const { data: dup } = await db.from("purchases").select("id")
+        .eq("supplier_norm", supplierNorm).ilike("invoice_no", scan.invoice_no.trim()).limit(1);
+      duplicate = (dup ?? []).length > 0;
+    }
+
+    return Response.json({
+      supplier_name: scan.supplier_name,
+      invoice_no: scan.invoice_no,
+      invoice_date: /^\d{4}-\d{2}-\d{2}$/.test(scan.invoice_date) ? scan.invoice_date : "",
+      bill_total: scan.bill_total || null,
+      lines,
+      duplicate,
+      model_used: scan.model_used,
+      latency_ms: scan.latency_ms,
+      file_paths: files.map((f) => f.path),
+    });
+  });
+}

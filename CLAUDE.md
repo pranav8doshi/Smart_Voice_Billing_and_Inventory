@@ -105,6 +105,11 @@ npx next typegen                    # regenerate RouteContext/LayoutProps types 
 | `supabase/migrations/0003_bulk_stock.sql` | `bulk_update_stock()`: owner bulk set/add qty, min qty, price (atomic, logged) |
 | `app/inventory/bulk` + `lib/inventory/bulk.ts` | in-app bulk stock editor (no Excel) |
 | `components/AppHeader.tsx` | top bar: logged-in user, role, Log out |
+| `app/inventory/purchase` + `components/PurchaseEditor.tsx` | stock in from supplier bill: photo/PDF → `/api/purchases/upload` + `/scan` (Gemini reads bill) → review → `record_purchase()`; or manual entry |
+| `lib/ai/billScan.ts`, `lib/matching/purchase.ts` | bill reading + matching: unique part number → supplier's learned code (`supplier_item_codes`) → AI pick |
+| `app/inventory/purchases` | supplier bill history |
+| `app/inventory/excel` + `lib/inventory/excel.ts` | Excel export/import: edit stock file (match by ID; blank = keep) or add-stock sheet (ID → part no → brand+description; else new item); preview → `apply_item_changes()` |
+| `supabase/migrations/0008_purchases.sql`, `0009_excel_import.sql` | purchases, purchase_items, supplier_item_codes, `record_purchase()`, bucket `supplier-bills`; `apply_item_changes()` |
 | `supabase/migrations/0002_grants_and_hardening.sql` | explicit Data API grants (new projects don't auto-expose tables), hardened policies |
 | `scripts/sql.test.ts` | runs migrations on PGlite; tests RPCs and grants/RLS as the real `authenticated`/`anon` roles |
 

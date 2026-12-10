@@ -19,10 +19,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-dvh bg-slate-50 text-slate-900">
+      <body className="min-h-dvh bg-slate-50 text-slate-900 print:bg-white">
         <AuthProvider>
           <AppHeader />
-          <main className="mx-auto max-w-xl pb-24">{children}</main>
+          <main className="mx-auto max-w-xl pb-24 print:max-w-none print:pb-0">{children}</main>
           <Nav />
         </AuthProvider>
       </body>

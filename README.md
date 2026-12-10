@@ -25,7 +25,8 @@ Next.js 16 (App Router, TypeScript) · Tailwind v4 · Supabase (Postgres, Auth, 
 
 ### Setup
 1. **Supabase**: create a free project at supabase.com.
-   - In **SQL Editor**, run `supabase/migrations/0001_init.sql`, then `0002_grants_and_hardening.sql`, then `0003_bulk_stock.sql`, then `0004_single_owner.sql`, then `0005_staff_price_lock.sql`, then `0006_owner_admin.sql`, then `0007_co_owners.sql` (in that order).
+   - In **SQL Editor**, run `supabase/migrations/0001_init.sql`, then `0002_grants_and_hardening.sql`, then `0003_bulk_stock.sql`, then `0004_single_owner.sql`, then `0005_staff_price_lock.sql`, then `0006_owner_admin.sql`, then `0007_co_owners.sql`, `0008_purchases.sql`, `0009_excel_import.sql`, `0010_bill_print_and_balance.sql` (in that order).
+   Shop name / tagline / address printed on bills: `lib/config.ts` (`SHOP_NAME`, `SHOP_TAGLINE`, `SHOP_ADDRESS`).
    - Under **Authentication → Sign In / Providers → Email**, turn **off** "Confirm email" so the owner can sign in straight away.
 2. **API keys**: copy `.env.example` to `.env` and fill it in (see the table below). You need at least a Gemini key or a Groq key.
 3. **Install and load the catalog**:

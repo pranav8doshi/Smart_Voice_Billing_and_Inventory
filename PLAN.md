@@ -47,6 +47,8 @@ Status key: ⬜ todo · 🟨 in progress · ✅ done
 - [x] **Stock-in** (purchase) and set-counted-qty adjustment (owner), all logged in `stock_movements`.
 - [x] Bulk stock edit in-app (set counted / add received, min qty, price; one atomic save).
 - [x] Header with logged-in user + Log out.
+- [x] Stock in from supplier bills: photo/PDF read by AI (part no → learned supplier codes → AI), review, duplicate-invoice check, optional cost update; manual entry; purchase history.
+- [x] Excel: download stock file, upload edited file (diff preview → confirm), add-stock sheet (add qty / create new items, preview → confirm).
 - [ ] Movement history view per item.
 - [x] Dashboard v1: out of stock, below min_qty, today's sales, total stock value (owner).
 

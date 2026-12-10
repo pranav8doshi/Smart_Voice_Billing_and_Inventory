@@ -16,7 +16,7 @@ export function Nav() {
   const path = usePathname();
   const links = LINKS.filter((l) => !l.owner || profile.role === "owner");
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
+    <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] print:hidden">
       <ul className="mx-auto flex max-w-xl">
         {links.map((l) => {
           const active = l.href === "/" ? path === "/" : path.startsWith(l.href);

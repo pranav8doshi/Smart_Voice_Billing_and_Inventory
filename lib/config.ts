@@ -11,7 +11,15 @@ export const SLOW_MOVER_MIN_SALES = 5; // below this (per 90d), use min_qty not 
 export const FULL_CATALOG_PROMPT_MAX_ITEMS = 1500; // above this, use shortlist (2-stage) matching
 export const MAX_PROMPT_ALIASES = 200; // learned aliases sent as hints in the prompt
 
+// Printed at the top of every customer bill.
+export const SHOP_NAME = "Vinod Auto Parts";
+export const SHOP_TAGLINE = ""; // optional second line under the shop name
+export const SHOP_ADDRESS = ""; // e.g. "Main Road, Pune · Mo. 98xxxxxxxx" ("" to hide)
+
 export const RECORDINGS_BUCKET = "recordings";
+export const SUPPLIER_BILLS_BUCKET = "supplier-bills"; // photos / PDFs of supplier bills (kept for records)
+export const SUPPLIER_BILL_MAX_FILES = 6; // photos per bill (or one PDF)
+export const BILL_PHOTO_MAX_PX = 2000; // photos are resized in the browser before upload
 
 // Model ids are env-overridable so they can be swapped without code changes.
 export const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";

@@ -13,6 +13,7 @@ export type ItemInfo = {
   customer_price: number;
   qty: number;
   min_qty?: number;
+  mrp?: number | null;
 };
 
 /** Fuzzy catalog search (brand / part / model / part number, Hinglish or Devanagari). */
