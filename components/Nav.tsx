@@ -9,6 +9,7 @@ type NavLink = { href: string; label: string; short?: string; icon: IconName; ow
 const LINKS: NavLink[] = [
   { href: "/", label: "New Bill", icon: "mic", owner: false },
   { href: "/bills", label: "Past Bills", icon: "receipt", owner: false },
+  { href: "/customers", label: "Customers", icon: "users", owner: false },
   { href: "/inventory", label: "Stock", icon: "box", owner: false },
   { href: "/dashboard", label: "Dashboard", icon: "chart", owner: true },
   { href: "/settings", label: "Manage Team", short: "Team", icon: "users", owner: true },

@@ -9,7 +9,7 @@ import { SHOP_ADDRESS, SHOP_NAME, SHOP_TAGLINE } from "@/lib/config";
 type Line = {
   id: number; description: string; qty: number; unit_price: number; line_total: number;
   part_number?: string | null; mrp?: number | null;
-  items: { part_number: string | null; mrp: number | null } | null;
+  items: { part_number: string | null; mrp: number | null; vehicle_models: string[] | null } | null;
 };
 type Bill = {
   id: number; total: number; payment_mode: string; created_at: string;
@@ -30,10 +30,10 @@ export default function BillPage() {
     const sb = supabaseBrowser();
     const full = "id, total, payment_mode, created_at, customer_name, customer_phone, customer_address, "
       + "items_total, pkg_fwd, scheme, previous_balance, received, balance_after, bill_no, bill_date, "
-      + "bill_items(id, description, qty, unit_price, line_total, part_number, mrp, items(part_number, mrp))";
+      + "bill_items(id, description, qty, unit_price, line_total, part_number, mrp, items(part_number, mrp, vehicle_models))";
     // Fallback select works before migration 0010 is run (no address / balance / snapshot columns yet).
     const basic = "id, total, payment_mode, created_at, customer_name, customer_phone, "
-      + "bill_items(id, description, qty, unit_price, line_total, items(part_number, mrp))";
+      + "bill_items(id, description, qty, unit_price, line_total, items(part_number, mrp, vehicle_models))";
     // Newest columns first; fall back if a migration (0011 round off / 0010 balance) isn't installed yet.
     (async () => {
       for (const cols of [full.replace("bill_no, bill_date, ", "bill_no, bill_date, round_off, "), full, basic]) {
@@ -51,7 +51,14 @@ export default function BillPage() {
     const mrp = Number(l.mrp ?? l.items?.mrp ?? 0) || null;
     const rate = Number(l.unit_price);
     const disc = mrp && rate < mrp ? Math.round((1 - rate / mrp) * 10000) / 100 : 0;
-    return { ...l, partCode: l.part_number ?? l.items?.part_number ?? "", mrpShown: mrp ?? rate, disc, amount: Number(l.line_total) };
+    return {
+      ...l,
+      partCode: l.part_number ?? l.items?.part_number ?? "",
+      model: l.items?.vehicle_models?.join(", ") ?? "",
+      mrpShown: mrp ?? rate,
+      disc,
+      amount: Number(l.line_total),
+    };
   });
 
   // Totals: gross → Pkg/Scheme/Round off (only if not 0) → Bill Total; account box: previous + this bill = net due.
@@ -102,6 +109,7 @@ export default function BillPage() {
                 <th className={`${th} w-9 text-center`}>#</th>
                 <th className={`${th} w-[20%]`}>Part No.</th>
                 <th className={th}>Part Name</th>
+                <th className={`${th} w-[16%]`}>Model</th>
                 <th className={`${th} w-12 text-center`}>Qty</th>
                 <th className={`${th} w-20 text-right`}>MRP</th>
                 <th className={`${th} w-14 text-right`}>Disc %</th>
@@ -114,6 +122,7 @@ export default function BillPage() {
                   <td className={`${td} text-center text-slate-500`}>{i + 1}</td>
                   <td className={`${td} font-mono text-[12px] break-all`}>{l.partCode}</td>
                   <td className={`${td} uppercase`}>{l.description}</td>
+                  <td className={`${td} uppercase`}>{l.model || "—"}</td>
                   <td className={`${td} text-center tabular-nums`}>{l.qty}</td>
                   <td className={`${td} text-right tabular-nums`}>{money(l.mrpShown)}</td>
                   <td className={`${td} text-right tabular-nums`}>{l.disc ? money(l.disc) : "—"}</td>
@@ -122,7 +131,7 @@ export default function BillPage() {
               ))}
               {/* Empty space keeps the column lines running down the page, like a printed bill book. */}
               <tr className="h-20 print:h-40">
-                {Array.from({ length: 7 }).map((_, i) => <td key={i} className={td} />)}
+                {Array.from({ length: 8 }).map((_, i) => <td key={i} className={td} />)}
               </tr>
             </tbody>
           </table>

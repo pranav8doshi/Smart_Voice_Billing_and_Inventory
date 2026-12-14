@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { normalizeText } from "@/lib/text/normalize";
 
@@ -30,6 +30,8 @@ const EMPTY: FullItem = {
 const CATEGORIES = ["tyre", "tube", "oil", "battery", "bearing", "chain", "cable", "lighting", "brake", "filter", "clutch",
   "wheel", "suspension", "locks", "engine", "body", "electrical", "frame", "fuel", "controls"];
 
+const ADD_CATEGORY_VALUE = "__new__";
+
 const s = (v: unknown) => (v == null ? "" : String(v));
 
 /** Owner-only form: create a new item or edit all columns of an existing one. */
@@ -43,8 +45,39 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
   hideOpeningQty?: boolean;
 }) {
   const [form, setForm] = useState<FullItem | null>(itemId ? null : { ...EMPTY, ...initial });
+  const [categories, setCategories] = useState<string[]>(() => [...CATEGORIES].sort((a, b) => a.localeCompare(b)));
+  const [addingCategory, setAddingCategory] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Load distinct saved categories from existing stock so custom categories appear in the dropdown.
+  useEffect(() => {
+    let alive = true;
+    supabaseBrowser()
+      .from("items")
+      .select("category")
+      .not("category", "is", null)
+      .limit(5000)
+      .then(({ data }) => {
+        if (!alive || !data) return;
+        const byLower = new Map<string, string>();
+        for (const c of CATEGORIES) byLower.set(c.toLowerCase(), c);
+        for (const r of data) {
+          const val = String(r.category ?? "").trim();
+          if (val && !byLower.has(val.toLowerCase())) byLower.set(val.toLowerCase(), val);
+        }
+        setCategories(Array.from(byLower.values()).sort((a, b) => a.localeCompare(b)));
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const categoryOptions = useMemo(() => {
+    const current = form?.category.trim();
+    if (!current || categories.some((c) => c.toLowerCase() === current.toLowerCase())) return categories;
+    return [...categories, current].sort((a, b) => a.localeCompare(b));
+  }, [categories, form?.category]);
 
   // Load all columns (cost/mechanic price come via the owner-only RPC).
   useEffect(() => {
@@ -87,7 +120,7 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
         vehicle_models: models.length ? models : ["ALL"],
         description: form.description.trim(),
         description_norm: normalizeText(form.description),
-        category: form.category,
+        category: form.category.trim(),
         keywords: form.keywords,
         mrp: form.mrp,
         discount_pct: form.discount_pct,
@@ -121,10 +154,45 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
       {text("vehicle_models", "Bike models (comma separated, ALL = any)", { placeholder: "SPL, HF, PASSION" })}
       <div className="grid grid-cols-2 gap-2">
         <label className="block text-sm">Category
-          <select className="input mt-1" value={form.category} onChange={(e) => set("category", e.target.value)}>
-            <option value="">—</option>
-            {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          {addingCategory ? (
+            <div className="mt-1 flex gap-1.5">
+              <input
+                className="input min-w-0 flex-1"
+                autoFocus
+                placeholder="e.g. gasket, helmet"
+                value={form.category}
+                onChange={(e) => set("category", e.target.value)}
+              />
+              <button
+                type="button"
+                className="rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                onClick={() => {
+                  setAddingCategory(false);
+                  const trimmed = form.category.trim();
+                  if (!categoryOptions.some((c) => c.toLowerCase() === trimmed.toLowerCase())) set("category", "");
+                }}
+              >
+                List
+              </button>
+            </div>
+          ) : (
+            <select
+              className="input mt-1"
+              value={categoryOptions.find((c) => c.toLowerCase() === form.category.trim().toLowerCase()) ?? form.category}
+              onChange={(e) => {
+                if (e.target.value === ADD_CATEGORY_VALUE) {
+                  setAddingCategory(true);
+                  set("category", "");
+                } else {
+                  set("category", e.target.value);
+                }
+              }}
+            >
+              <option value="">—</option>
+              {categoryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+              <option value={ADD_CATEGORY_VALUE}>+ Add new category…</option>
+            </select>
+          )}
         </label>
         {text("rack_location", "Rack / shelf")}
       </div>

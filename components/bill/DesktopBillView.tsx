@@ -8,6 +8,7 @@ import { normalizeText } from "@/lib/text/normalize";
 import { ItemSearch, toItemInfo, type ItemInfo } from "@/components/ItemSearch";
 import { loadRecentItems, rememberItem, rememberSearch } from "@/lib/recentItems";
 import { GROUP_META, linePricing, patchDisc, patchPrice, patchRate, type BillState, type EditorLine } from "./useBillEditor";
+import { CustomerSearchField } from "./CustomerSearchField";
 
 const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -27,7 +28,8 @@ function focusEntry() {
 export function DesktopBillView({ bill }: { bill: BillState }) {
   const {
     sessionId, isOwner, session, lines, items, processing, submitted, payment, setPayment,
-    customerName, setCustomerName, customerPhone, setCustomerPhone, customerAddress, setCustomerAddress,
+    customerId, selectCustomer, clearCustomer, onCustomerNameChange, onCustomerPhoneChange,
+    customerName, customerPhone, customerAddress, setCustomerAddress,
     pkgFwd, setPkgFwd, roundOff, setRoundOff, prevOverride, setPrevOverride,
     prevBalance, prevUsed, billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
     picker, setPicker, busy, error, showTranscript, setShowTranscript, billLines, total, totalQty, grand,
@@ -119,12 +121,29 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <span className={label}>Customer Name</span>
-            <input className={field} value={customerName} onChange={(e) => setCustomerName(e.target.value)}
-              placeholder={payment === "credit" ? "required for credit" : "Cash customer"} />
+            <CustomerSearchField
+              className={field}
+              value={customerName}
+              selectedCustomerId={customerId}
+              disabled={!editable}
+              placeholder={payment === "credit" ? "Search name or phone (required)" : "Search name or phone (optional)"}
+              onChangeName={onCustomerNameChange}
+              onSelectCustomer={selectCustomer}
+              onClearCustomer={clearCustomer}
+            />
           </div>
           <div className="flex items-center gap-2">
             <span className={label}>Mobile</span>
-            <input className={field} inputMode="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
+            <CustomerSearchField
+              className={field}
+              inputMode="tel"
+              value={customerPhone}
+              selectedCustomerId={customerId}
+              disabled={!editable}
+              placeholder="Search by phone number"
+              onChangeName={onCustomerPhoneChange}
+              onSelectCustomer={selectCustomer}
+            />
           </div>
           <div className="flex items-start gap-2">
             <span className={`${label} pt-1.5`}>Address</span>

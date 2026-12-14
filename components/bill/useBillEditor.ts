@@ -6,6 +6,7 @@ import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
 import type { ReviewGroup, ReviewLine } from "@/lib/matching/resolve";
 import { toItemInfo, type ItemInfo } from "@/components/ItemSearch";
 import { useAuth } from "@/components/AuthProvider";
+import type { CustomerOption } from "./CustomerSearchField";
 
 export type EditorLine = {
   key: string;
@@ -109,6 +110,7 @@ export function useBillEditor(sessionId?: string) {
   const [lines, setLines] = useState<EditorLine[]>([]);
   const [items, setItems] = useState<Map<number, ItemInfo>>(new Map());
   const [payment, setPayment] = useState<PaymentMode>("cash");
+  const [customerId, setCustomerId] = useState<number | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
@@ -143,6 +145,7 @@ export function useBillEditor(sessionId?: string) {
   function resetForm() {
     setLines([]);
     setPayment("cash");
+    setCustomerId(null);
     setCustomerName("");
     setCustomerPhone("");
     setCustomerAddress("");
@@ -161,18 +164,63 @@ export function useBillEditor(sessionId?: string) {
   const [balanceFor, setBalanceFor] = useState<{ key: string; value: number } | null>(null);
   const custName = customerName.trim();
   const custPhone = customerPhone.replace(/\D/g, "");
-  const custKey = custPhone.length >= 6 ? `p:${custPhone.slice(-10)}` : custName.length >= 2 ? `n:${custName.toLowerCase()}` : "";
+  const custKey = customerId
+    ? `id:${customerId}`
+    : custPhone.length >= 6
+      ? `p:${custPhone.slice(-10)}`
+      : custName.length >= 2
+        ? `n:${custName.toLowerCase().replace(/\s+/g, " ")}`
+        : "";
   const prevBalance = balanceFor && balanceFor.key === custKey ? balanceFor.value : null;
 
-  // Look up this customer's running balance once a phone or name is entered.
+  function selectCustomer(c: CustomerOption) {
+    setCustomerId(c.id);
+    setCustomerName(c.name);
+    setCustomerPhone(c.phone ?? "");
+    setCustomerAddress(c.address ?? "");
+    setPrevOverride(null);
+    setBalanceFor({ key: `id:${c.id}`, value: Number(c.balance ?? 0) });
+  }
+
+  function clearCustomer() {
+    setCustomerId(null);
+    setCustomerName("");
+    setCustomerPhone("");
+    setCustomerAddress("");
+    setPrevOverride(null);
+    setBalanceFor(null);
+  }
+
+  function onCustomerNameChange(name: string) {
+    if (customerId !== null) setCustomerId(null);
+    setCustomerName(name);
+  }
+
+  function onCustomerPhoneChange(phone: string) {
+    if (customerId !== null) setCustomerId(null);
+    setCustomerPhone(phone);
+  }
+
+  // Look up this customer's running balance once a phone or name is entered (or refresh by customerId).
   useEffect(() => {
     if (!custKey) return;
+    if (customerId) {
+      supabaseBrowser()
+        .from("customers")
+        .select("balance")
+        .eq("id", customerId)
+        .maybeSingle()
+        .then(({ data, error: err }) => {
+          if (!err && data) setBalanceFor({ key: `id:${customerId}`, value: Number(data.balance ?? 0) });
+        });
+      return;
+    }
     const t = window.setTimeout(() => {
       supabaseBrowser().rpc("customer_balance", { p_name: custName || null, p_phone: custPhone.length >= 6 ? custPhone : null })
         .then(({ data, error: err }) => { if (!err) setBalanceFor({ key: custKey, value: Number(data) }); });
     }, 400);
     return () => window.clearTimeout(t);
-  }, [custKey, custName, custPhone]);
+  }, [customerId, custKey, custName, custPhone]);
 
   const loadItems = useCallback(async (ids: number[]) => {
     const missing = Array.from(new Set(ids)).filter((id) => !items.has(id));
@@ -335,6 +383,7 @@ export function useBillEditor(sessionId?: string) {
     const payload = {
       session_id: sessionId ?? null,
       payment_mode: payment,
+      customer_id: customerId,
       customer_name: customerName,
       customer_phone: customerPhone,
       customer_address: customerAddress,
@@ -380,7 +429,8 @@ export function useBillEditor(sessionId?: string) {
 
   return {
     sessionId, isOwner, session, lines, items, grouped, loading, processing, submitted,
-    payment, setPayment, customerName, setCustomerName, customerPhone, setCustomerPhone,
+    payment, setPayment, customerId, selectCustomer, clearCustomer, onCustomerNameChange, onCustomerPhoneChange,
+    customerName, setCustomerName, customerPhone, setCustomerPhone,
     customerAddress, setCustomerAddress, pkgFwd, setPkgFwd, roundOff, setRoundOff, roundNum,
     prevOverride, setPrevOverride, prevBalance, prevUsed,
     billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,

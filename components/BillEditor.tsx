@@ -4,6 +4,7 @@ import { itemLabel, rupees, stockLabel } from "@/lib/format";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { ItemSearch, type ItemInfo } from "./ItemSearch";
 import { DesktopBillView } from "./bill/DesktopBillView";
+import { CustomerSearchField } from "./bill/CustomerSearchField";
 import {
   GROUP_META, linePricing, patchDisc, patchPrice, patchRate, useBillEditor,
   type BillState, type EditorLine,
@@ -20,7 +21,8 @@ export function BillEditor({ sessionId }: { sessionId?: string }) {
 function MobileBillView({ bill }: { bill: BillState }) {
   const {
     sessionId, isOwner, session, items, grouped, processing, submitted, payment, setPayment,
-    customerName, setCustomerName, customerPhone, setCustomerPhone, customerAddress, setCustomerAddress,
+    customerId, selectCustomer, clearCustomer, onCustomerNameChange, onCustomerPhoneChange,
+    customerName, customerPhone, customerAddress, setCustomerAddress,
     pkgFwd, setPkgFwd, roundOff, setRoundOff, prevOverride, setPrevOverride,
     prevBalance, prevUsed, billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
     picker, setPicker, busy, error, showTranscript, setShowTranscript, billLines, total, grand,
@@ -146,10 +148,26 @@ function MobileBillView({ bill }: { bill: BillState }) {
                 </button>
               ))}
             </div>
-            <input className="input" placeholder={`Customer name${payment === "credit" ? "" : " (optional)"}`}
-              value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
-            <input className="input" placeholder="Phone (optional)" inputMode="tel"
-              value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
+            <CustomerSearchField
+              className="input"
+              value={customerName}
+              selectedCustomerId={customerId}
+              disabled={processing || submitted}
+              placeholder={`Search name or phone${payment === "credit" ? " (required)" : " (optional)"}`}
+              onChangeName={onCustomerNameChange}
+              onSelectCustomer={selectCustomer}
+              onClearCustomer={clearCustomer}
+            />
+            <CustomerSearchField
+              className="input"
+              inputMode="tel"
+              value={customerPhone}
+              selectedCustomerId={customerId}
+              disabled={processing || submitted}
+              placeholder="Phone — search by number (optional)"
+              onChangeName={onCustomerPhoneChange}
+              onSelectCustomer={selectCustomer}
+            />
             <input className="input" placeholder="Address (optional)"
               value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} />
             {prevBalance != null && prevBalance !== 0 && (
