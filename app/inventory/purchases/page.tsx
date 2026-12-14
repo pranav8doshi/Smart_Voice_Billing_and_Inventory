@@ -43,7 +43,7 @@ function Purchases() {
   return (
     <div className="space-y-3 px-4 pb-6">
       <div className="flex items-center justify-between pt-5">
-        <h1 className="text-xl font-bold">Supplier bills</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Supplier bills</h1>
         <Link href="/inventory/purchase" className="btn-primary !min-h-10 !px-3 text-sm">＋ New</Link>
       </div>
       <input className="input" placeholder="Search supplier or bill no." value={q} onChange={(e) => setQ(e.target.value)} />
@@ -59,7 +59,7 @@ function Purchases() {
                   <span className="text-xs text-slate-500">
                     {p.invoice_date ? new Date(p.invoice_date).toLocaleDateString("en-IN") : new Date(p.created_at).toLocaleDateString("en-IN")}
                     {" · "}{p.purchase_items.length} item(s), {p.purchase_items.reduce((s, l) => s + l.qty, 0)} pcs
-                    {p.source === "scan" ? " · 📷" : " · ⌨️"}
+                    {p.source === "scan" ? " · scanned" : " · typed"}
                   </span>
                 </span>
                 <span className="shrink-0 font-bold">{rupees(p.total)}</span>

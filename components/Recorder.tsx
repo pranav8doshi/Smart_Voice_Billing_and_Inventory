@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AUDIO_BITRATE, MAX_RECORDING_SECONDS, RECORDINGS_BUCKET, SILENCE_AUTOSTOP_SECONDS } from "@/lib/config";
 import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
+import { Icon } from "./Icon";
 
 type Phase = "idle" | "recording" | "uploading" | "processing" | "error";
 
@@ -138,15 +139,16 @@ export function Recorder() {
     <div className="flex flex-col items-center gap-5 py-6">
       {phase === "recording" ? (
         <>
-          <div className="flex items-center gap-2 text-red-600">
-            <span className="h-3 w-3 animate-pulse rounded-full bg-red-600" /> Recording {mm}:{ss}
+          <div className="badge-danger !text-xs">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" /> Recording · <span className="tabular-nums">{mm}:{ss}</span>
           </div>
-          <div className="h-3 w-64 overflow-hidden rounded-full bg-slate-200" aria-label="mic level">
-            <div className="h-full bg-emerald-500 transition-[width] duration-75" style={{ width: `${level * 100}%` }} />
+          <div className="h-2 w-64 overflow-hidden rounded-full bg-slate-200" aria-label="Microphone level">
+            <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-75" style={{ width: `${level * 100}%` }} />
           </div>
           <button onClick={stop}
-            className="flex h-40 w-40 items-center justify-center rounded-full bg-red-600 text-2xl font-bold text-white shadow-lg active:scale-95">
-            STOP
+            className="relative flex h-36 w-36 flex-col items-center justify-center gap-1 rounded-full bg-red-600 text-lg font-semibold tracking-wide text-white shadow-lg ring-8 ring-red-100 transition-transform hover:bg-red-700 active:scale-95">
+            <span className="h-7 w-7 rounded-md bg-white" aria-hidden />
+            Stop
           </button>
           <p className="max-w-xs text-center text-sm text-slate-500">
             Before stopping, repeat the final list aloud: “Final: Hero wheel bearing 2, petrol pipe 1…”
@@ -154,19 +156,20 @@ export function Recorder() {
         </>
       ) : phase === "uploading" || phase === "processing" ? (
         <div className="flex h-40 flex-col items-center justify-center gap-3">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-emerald-600 border-t-transparent" />
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-emerald-600 border-t-transparent" aria-hidden />
           <p className="font-medium">{phase === "uploading" ? "Uploading…" : "Finding parts…"}</p>
         </div>
       ) : (
         <>
           <button onClick={start}
-            className="flex h-40 w-40 flex-col items-center justify-center rounded-full bg-emerald-700 text-2xl font-bold text-white shadow-lg active:scale-95">
-            <span className="text-4xl" aria-hidden>🎙️</span>START
+            className="flex h-36 w-36 flex-col items-center justify-center gap-1.5 rounded-full bg-emerald-700 text-lg font-semibold tracking-wide text-white shadow-lg ring-8 ring-emerald-100 transition-transform hover:bg-emerald-800 active:scale-95">
+            <Icon name="mic" size={40} />
+            Start
           </button>
-          <p className="text-sm text-slate-500">Tap when the customer starts asking for parts</p>
+          <p className="text-[15px] text-slate-500">Tap when the customer starts asking for parts</p>
         </>
       )}
-      {error && <p className="max-w-xs text-center text-sm text-red-700">{error}</p>}
+      {error && <p className="flex max-w-xs items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert"><Icon name="alert" size={16} />{error}</p>}
     </div>
   );
 }

@@ -11,6 +11,10 @@ export const SLOW_MOVER_MIN_SALES = 5; // below this (per 90d), use min_qty not 
 export const FULL_CATALOG_PROMPT_MAX_ITEMS = 1500; // above this, use shortlist (2-stage) matching
 export const MAX_PROMPT_ALIASES = 200; // learned aliases sent as hints in the prompt
 
+// App name (header, browser tab, installed app). Repo: Smart_Voice_Billing_and_Inventory.
+export const APP_NAME = "Smart Voice Billing & Inventory";
+export const APP_SHORT_NAME = "Smart Billing";
+
 // Printed at the top of every customer bill.
 export const SHOP_NAME = "Vinod Auto Parts";
 export const SHOP_TAGLINE = ""; // optional second line under the shop name

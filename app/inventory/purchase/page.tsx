@@ -1,4 +1,5 @@
 "use client";
+import { Icon } from "@/components/Icon";
 import Link from "next/link";
 import { useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
@@ -87,7 +88,7 @@ function SupplierBill() {
     return (
       <div className="space-y-4 px-4 pt-8 text-center">
         <p className="text-5xl">✅</p>
-        <h1 className="text-xl font-bold">Stock added</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Stock added</h1>
         <p className="text-slate-600">{step.items} item(s), {step.units} pcs · {rupees(step.total)}</p>
         <button className="btn-primary w-full" onClick={() => setStep({ kind: "choose" })}>Add another supplier bill</button>
         <Link href="/inventory/purchases" className="btn-secondary w-full">See supplier bills</Link>
@@ -100,23 +101,23 @@ function SupplierBill() {
   return (
     <div className="space-y-4 px-4">
       <div className="flex items-center justify-between pt-5">
-        <h1 className="text-xl font-bold">Stock in from supplier bill</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Stock in from supplier bill</h1>
         <Link href="/inventory/purchases" className="text-sm text-slate-500 underline">History</Link>
       </div>
 
       <section className="card space-y-3">
-        <h2 className="font-semibold">📷 Photo or PDF of the bill</h2>
+        <h2 className="font-semibold"><Icon name="camera" size={18} className="inline text-emerald-700" /> Photo or PDF of the bill</h2>
         <p className="text-sm text-slate-600">
           Take a clear photo of each page (flat, good light), or pick the PDF from WhatsApp/email. Handwritten bills work too.
         </p>
         <div className="grid grid-cols-2 gap-2">
           <label className="btn-secondary cursor-pointer">
-            📸 Take photo
+            <Icon name="camera" size={18} /> Take photo
             <input type="file" accept="image/*" capture="environment" className="hidden" disabled={reading}
               onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
           </label>
           <label className="btn-secondary cursor-pointer">
-            📎 Choose file
+            <Icon name="paperclip" size={18} /> Choose file
             <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple className="hidden" disabled={reading}
               onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
           </label>
@@ -125,7 +126,7 @@ function SupplierBill() {
           <ul className="space-y-1 text-sm">
             {files.map((f, i) => (
               <li key={i} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
-                <span className="truncate">{f.type === "application/pdf" ? "📄" : "🖼️"} {f.name}</span>
+                <span className="truncate">{f.name}</span>
                 <button className="text-xs text-red-600" disabled={reading} onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button>
               </li>
             ))}
@@ -138,7 +139,7 @@ function SupplierBill() {
       </section>
 
       <section className="card space-y-2">
-        <h2 className="font-semibold">⌨️ Type it in</h2>
+        <h2 className="font-semibold"><Icon name="keyboard" size={18} className="inline text-sky-700" /> Type it in</h2>
         <p className="text-sm text-slate-600">No photo, or AI couldn&apos;t read it? Search each part and enter the quantity.</p>
         <button className="btn-secondary w-full" disabled={reading} onClick={() => setStep({ kind: "review", scan: null })}>Enter manually</button>
       </section>

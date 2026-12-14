@@ -1,6 +1,6 @@
 # Emergency owner recovery
 
-Use this only if **no owner can log in**: forgotten password, lost email, or every owner was removed by mistake. While at least one owner can log in, use **Settings → Edit → Make owner** in the app instead.
+Use this only if **no owner can log in**: forgotten password, lost email, or every owner was removed by mistake. While at least one owner can log in, use **Manage Team → Edit → Make owner** in the app instead.
 
 The shop data (bills, stock) is never affected by these steps.
 
@@ -37,5 +37,5 @@ update auth.users set banned_until = null where email = 'owner@example.com';
 ```
 
 ## Keep it safe
-- Keep at least **two owners** if possible (Settings → Edit → Make owner), so one can always help the other.
+- Keep at least **two owners** if possible (Manage Team → Edit → Make owner), so one can always help the other.
 - The `SUPABASE_SECRET_KEY` gives full control of the shop data. Keep `.env` private and never share it or put it in GitHub.

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildChanges, type BulkEdit, type BulkRow } from "./bulk";
 
 const rows: BulkRow[] = [
-  { id: 18, brand: "Hero", description: "Wheel Bearing", part_number: "6301", customer_price: 105, qty: 3, min_qty: 2 },
-  { id: 20, brand: "Hero", description: "Rear Brake Cable", part_number: "43450ktp900s", customer_price: 220, qty: 0, min_qty: 2 },
+  { id: 18, brand: "Hero", description: "Wheel Bearing", part_number: "6301", mrp: 105, qty: 3, min_qty: 2 },
+  { id: 20, brand: "Hero", description: "Rear Brake Cable", part_number: "43450ktp900s", mrp: 220, qty: 0, min_qty: 2 },
 ];
 const byId = new Map(rows.map((r) => [r.id, r]));
 
@@ -13,7 +13,7 @@ describe("buildChanges", () => {
       [18, { count: "3", min: "2" }], // same as current → nothing
       [20, { add: "5", price: "230" }],
     ]);
-    expect(buildChanges(edits, byId)).toEqual({ list: [{ item_id: 20, add_qty: 5, customer_price: 230 }], errors: [] });
+    expect(buildChanges(edits, byId)).toEqual({ list: [{ item_id: 20, add_qty: 5, mrp: 230 }], errors: [] });
   });
 
   it("counted qty of 0 is a real change", () => {

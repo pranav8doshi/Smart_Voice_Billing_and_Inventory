@@ -1,35 +1,54 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "./AuthProvider";
+import { Icon, Logo } from "./Icon";
+import { APP_NAME, APP_SHORT_NAME, SHOP_NAME } from "@/lib/config";
 
-/** Top bar on every screen: who is logged in + Log out. */
+/** Top bar on every screen: app brand, shop, who is logged in, Log out. */
 export function AppHeader() {
   const { profile, session, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
+  const initials = profile.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "U";
 
   async function logout() {
-    if (!window.confirm("Log out of Shop Billing?")) return;
+    if (!window.confirm(`Log out of ${APP_SHORT_NAME}?`)) return;
     setBusy(true);
     await signOut();
   }
 
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur print:hidden">
-      <div className="mx-auto flex max-w-xl items-center justify-between gap-3 px-4 py-2">
-        <div className="min-w-0">
-          <p className="font-bold text-emerald-800">Shop Billing</p>
-          <p className="truncate text-xs text-slate-500">
-            {profile.name}
-            <span className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${profile.role === "owner" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
-              {profile.role}
+    <header className="sticky top-0 z-30 h-14 border-b border-slate-200 bg-white/90 backdrop-blur print:hidden">
+      <div className="mx-auto flex h-full max-w-xl items-center justify-between gap-3 px-4 lg:max-w-none lg:px-5">
+        <Link href="/" className="flex min-w-0 items-center gap-2.5">
+          <Logo size={32} />
+          <span className="min-w-0 leading-tight">
+            <span className="block truncate text-[15px] font-semibold tracking-tight text-slate-900">
+              <span className="lg:hidden">{APP_SHORT_NAME}</span>
+              <span className="hidden lg:inline">{APP_NAME}</span>
             </span>
-            <span className="ml-1.5 hidden sm:inline">{session.user.email}</span>
-          </p>
+            <span className="block truncate text-xs text-slate-500">{SHOP_NAME}</span>
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-2.5 sm:flex">
+            <span className="text-right leading-tight">
+              <span className="block text-sm font-medium text-slate-800">{profile.name}</span>
+              <span className="block text-xs text-slate-500">{session.user.email}</span>
+            </span>
+          </div>
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700 ring-1 ring-slate-200"
+            title={`${profile.name} · ${profile.role}`}>
+            {initials}
+          </span>
+          <span className={profile.role === "owner" ? "badge-success" : "badge-neutral"}>{profile.role}</span>
+          <button onClick={logout} disabled={busy} title="Log out"
+            className="ml-1 inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50">
+            <Icon name="logout" size={16} />
+            <span className="hidden sm:inline">{busy ? "Logging out…" : "Log out"}</span>
+          </button>
         </div>
-        <button onClick={logout} disabled={busy}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 active:bg-slate-100 disabled:opacity-50">
-          <span aria-hidden>⎋</span> {busy ? "Logging out…" : "Log out"}
-        </button>
       </div>
     </header>
   );

@@ -27,11 +27,9 @@ export type CleanItem = {
   description_norm: string;
   category: string | null;
   keywords: string;
-  mrp: number | null;
+  mrp: number;
   discount_pct: number | null;
   cost_price: number | null;
-  customer_price: number;
-  mechanic_price: number | null;
   qty: number;
   min_qty: number;
   active: boolean;
@@ -176,8 +174,8 @@ export function cleanRow(r: RawItemRow): CleanItem | null {
   const vehicle_models = splitModels(r.car_model ?? "");
   const mrp = num(r.mrp);
   const c = num(r.c_price);
-  const m = num(r.m_price);
-  const customer_price = c && c > 0 ? c : (mrp ?? 0);
+  // MRP is the selling price. If a row has no MRP, its old customer price (c_price) is used as the MRP.
+  const price = mrp && mrp > 0 ? mrp : c && c > 0 ? c : 0;
   const part_number = (r.part_number ?? "").trim().replace(/\s+/g, " ") || null;
   const keywords = [category ? CATEGORY_KEYWORDS[category] : "", brand.toLowerCase()]
     .filter(Boolean)
@@ -192,11 +190,9 @@ export function cleanRow(r: RawItemRow): CleanItem | null {
     description_norm,
     category,
     keywords,
-    mrp,
+    mrp: price,
     discount_pct: num(r.discount),
     cost_price: num(r.final_price),
-    customer_price,
-    mechanic_price: m && m > 0 ? m : null,
     qty: Math.max(0, Math.trunc(num(r.qty) ?? 0)),
     min_qty: Math.max(0, Math.trunc(num(r.min_qty) ?? DEFAULT_MIN_QTY)),
     active: true,

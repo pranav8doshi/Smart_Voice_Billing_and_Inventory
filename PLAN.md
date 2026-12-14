@@ -9,7 +9,7 @@ Status key: ⬜ todo · 🟨 in progress · ✅ done
 | D2 | **One recording per customer** (Start/Stop), not live or hourly | Hourly batches can't be split into bills. Live needs a constant stream. Per-customer gives a clean review step and training data. |
 | D3 | **Gemini Flash-Lite** single call (audio → transcript + items JSON); **Groq Whisper + gpt-oss** fallback | Both free tiers cover about 100 × 2-min recordings/day. Gemini roughly ties the best Indic STT on Hindi in 2026 benchmarks. Whisper is weaker on Hindi. |
 | D4 | **Supabase Free** (Postgres + Auth + Storage) | Relational data, pg_trgm fuzzy search, RLS roles and audio storage in one place. 10 days of audio is about 360 MB, which fits in 1 GB. |
-| D5 | Bill price = `c_price` (customer_price), editable per line | User decision |
+| D5 | Bill price = MRP (customer/mechanic prices removed in 0012); owner may discount per line | User decision |
 | D6 | Learning = **alias memory + few-shot examples**, no fine-tuning | Free, works from day 1. Fine-tuning can be revisited later. |
 | D7 | Audio kept `AUDIO_RETENTION_DAYS = 10` (config) | User decision; keeps storage within the free tier |
 | D8 | Zero-stock items are kept and flagged; never deleted | Still recognisable; gives lost-sales and reorder data |
@@ -37,7 +37,7 @@ Status key: ⬜ todo · 🟨 in progress · ✅ done
   - trim, normalize brand (HONDA/Honda→Honda, hero→Hero, Tvs Tyre→TVS + category tyre)
   - fix spellings (BREAK→BRAKE, RUBER→RUBBER, LINNER→LINER, PAIDEL→PEDAL) and expand abbreviations (ASSM, ACC, IGN)
   - split multi-model cells (`PULSAR/DIS`) into `vehicle_models[]`; when the model column says "hero", treat it as all models
-  - `m_price = 0` → null; `final_price` → cost_price; `c_price` → customer_price
+  - `m_price = 0` → null; `final_price` → cost_price; `mrp` (or `c_price` if MRP blank) → mrp
   - add `qty` (default 0), `min_qty` (default `DEFAULT_MIN_QTY`), `keywords` (Hindi/Marathi/Devanagari terms)
 - [x] Auth: owner email login; staff accounts created by the owner (simple PIN-style login).
 

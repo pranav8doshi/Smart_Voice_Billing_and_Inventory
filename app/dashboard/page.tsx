@@ -62,10 +62,10 @@ function DashboardInner() {
   }
 
   return (
-    <div className="space-y-4 px-4 pb-6">
-      <h1 className="page-title !px-0">Dashboard</h1>
+    <div className="space-y-4 px-4 pb-6 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0 lg:px-6">
+      <h1 className="page-title !px-0 lg:col-span-2">Dashboard</h1>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 lg:col-span-2">
         <Stat label="Today's sales" value={rupees(d.today.total)} sub={`${d.today.bills} bills`} />
         <Stat label="Stock value (cost)" value={rupees(d.stock_value_cost)} sub={`retail ${rupees(d.stock_value_retail)}`} />
       </div>
@@ -116,8 +116,8 @@ function DashboardInner() {
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="card">
-      <p className="text-xs text-slate-500">{label}</p>
-      <p className="text-xl font-bold">{value}</p>
+      <p className="section-title">{label}</p>
+      <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{value}</p>
       {sub && <p className="text-xs text-slate-500">{sub}</p>}
     </div>
   );

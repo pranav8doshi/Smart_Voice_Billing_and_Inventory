@@ -2,36 +2,77 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "./AuthProvider";
+import { Icon, type IconName } from "./Icon";
 
-const LINKS = [
-  { href: "/", label: "Bill", icon: "🎙️", owner: false },
-  { href: "/bills", label: "Bills", icon: "🧾", owner: false },
-  { href: "/inventory", label: "Stock", icon: "📦", owner: false },
-  { href: "/dashboard", label: "Dashboard", icon: "📊", owner: true },
-  { href: "/settings", label: "Settings", icon: "⚙️", owner: true },
+type NavLink = { href: string; label: string; short?: string; icon: IconName; owner: boolean };
+
+const LINKS: NavLink[] = [
+  { href: "/", label: "New Bill", icon: "mic", owner: false },
+  { href: "/bills", label: "Past Bills", icon: "receipt", owner: false },
+  { href: "/inventory", label: "Stock", icon: "box", owner: false },
+  { href: "/dashboard", label: "Dashboard", icon: "chart", owner: true },
+  { href: "/settings", label: "Manage Team", short: "Team", icon: "users", owner: true },
+];
+
+// Extra links shown only in the laptop sidebar (on phones they're reached from the Stock screen).
+const DESKTOP_EXTRA: NavLink[] = [
+  { href: "/bill/new", label: "Keyboard bill", icon: "keyboard", owner: false },
+  { href: "/inventory/purchase", label: "Stock in (supplier bill)", icon: "inbox", owner: true },
+  { href: "/inventory/purchases", label: "Supplier bills", icon: "folder", owner: true },
+  { href: "/inventory/excel", label: "Excel import / export", icon: "table", owner: true },
 ];
 
 export function Nav() {
   const { profile } = useAuth();
   const path = usePathname();
-  const links = LINKS.filter((l) => !l.owner || profile.role === "owner");
+  const allowed = (l: NavLink) => !l.owner || profile.role === "owner";
+  const links = LINKS.filter(allowed);
+  const extra = DESKTOP_EXTRA.filter(allowed);
+  const isActive = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
+
+  const sideLink = (l: NavLink) => {
+    const on = isActive(l.href);
+    return (
+      <li key={l.href}>
+        <Link href={l.href} aria-current={on ? "page" : undefined}
+          className={`group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${on ? "bg-emerald-50 font-semibold text-emerald-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}>
+          <Icon name={l.icon} size={18} className={on ? "text-emerald-700" : "text-slate-400 group-hover:text-slate-600"} />
+          {l.label}
+        </Link>
+      </li>
+    );
+  };
+
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] print:hidden">
-      <ul className="mx-auto flex max-w-xl">
-        {links.map((l) => {
-          const active = l.href === "/" ? path === "/" : path.startsWith(l.href);
-          return (
-            <li key={l.href} className="flex-1">
-              <Link href={l.href}
-                className={`flex min-h-14 flex-col items-center justify-center text-xs ${active ? "font-semibold text-emerald-700" : "text-slate-500"}`}>
-                <span className="text-lg" aria-hidden>{l.icon}</span>
-                {l.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+    <>
+      {/* Laptop / desktop: left sidebar */}
+      <aside className="fixed top-14 bottom-0 left-0 z-20 hidden w-60 flex-col border-r border-slate-200 bg-white px-3 py-4 print:hidden lg:flex">
+        <p className="section-title px-3 pb-2">Menu</p>
+        <ul className="space-y-0.5">{links.map(sideLink)}</ul>
+        <p className="section-title mt-6 px-3 pb-2">Shortcuts</p>
+        <ul className="space-y-0.5">{extra.map(sideLink)}</ul>
+        <p className="mt-auto px-3 text-xs text-slate-400">Press <kbd className="kbd">F2</kbd> on New Bill for a keyboard bill</p>
+      </aside>
+
+      {/* Phone: bottom tab bar */}
+      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur print:hidden lg:hidden">
+        <ul className="mx-auto flex max-w-xl">
+          {links.map((l) => {
+            const on = isActive(l.href);
+            return (
+              <li key={l.href} className="flex-1">
+                <Link href={l.href} aria-current={on ? "page" : undefined}
+                  className={`relative flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] ${on ? "font-semibold text-emerald-700" : "text-slate-500"}`}>
+                  {on && <span className="absolute top-0 h-0.5 w-8 rounded-full bg-emerald-600" />}
+                  <Icon name={l.icon} size={22} />
+                  {l.short ?? l.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </>
   );
 }
 

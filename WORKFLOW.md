@@ -39,7 +39,7 @@ sequenceDiagram
 | Mentioned but declined / price-only | Grey "Maybe" group | ⬜ unticked |
 | Out of stock | Red badge, can't be billed | ⬜; logged to lost sales |
 
-- Each row shows: item, brand, model, **customer_price**, qty stepper (±), and the **heard text** snippet.
+- Each row shows: item, company, model, **MRP**, qty stepper (±), and the **heard text** snippet.
 - The sticky bottom bar shows search (English, Hinglish, Devanagari, part no., aliases), the running **total** and **Submit**.
 - Optional fields: customer name and phone, and payment mode **Cash / UPI / Credit** (credit requires a name or phone).
 

@@ -115,7 +115,7 @@ function QuantityEditor() {
   return (
     <div className="pb-40">
       <div className="flex items-center justify-between px-4 pt-5 pb-3">
-        <h1 className="text-xl font-bold">Edit quantities</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Edit quantities</h1>
         <Link href="/inventory" className="text-sm text-slate-500 underline">Done</Link>
       </div>
 
@@ -123,7 +123,7 @@ function QuantityEditor() {
         <p className="text-xs text-slate-500">
           Type the correct quantity (or use − / +) for every item you want to change, then tap <b>Save all</b>.
         </p>
-        <input className="input" placeholder="Search brand, part, model…" value={q}
+        <input className="input" placeholder="Search company, part, model…" value={q}
           onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} />
         <div className="grid grid-cols-4 gap-2">
           {([["all", `All (${rows?.length ?? 0})`], ["low", "Low"], ["out", "Out"], ["changed", `Changed (${changes.length})`]] as [Filter, string][]).map(([f, label]) => (
@@ -172,7 +172,7 @@ function QuantityEditor() {
         )}
       </div>
 
-      <div className="fixed inset-x-0 bottom-14 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 lg:left-60 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
         <div className="mx-auto max-w-xl space-y-2">
           {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</p>}
           <div className="flex items-center gap-2">

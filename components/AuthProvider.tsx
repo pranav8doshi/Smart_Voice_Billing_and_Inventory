@@ -2,6 +2,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { Icon, Logo } from "./Icon";
+import { APP_NAME, SHOP_NAME } from "@/lib/config";
 
 export type Profile = { user_id: string; name: string; role: "owner" | "staff" };
 type AuthState = { session: Session; profile: Profile; signOut: () => Promise<void> };
@@ -57,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             Logged in as <b>{session.user.email}</b>.{" "}
             {profileError.message
               ? <>Error: {profileError.message}</>
-              : <>This login was not added by the shop owner. Ask the owner to create your staff login in <b>Settings → Staff</b>, then log in with that.</>}
+              : <>This login was not added by the shop owner. Ask the owner to create your staff login in <b>Manage Team</b>, then log in with that.</>}
           </p>
           <button className="btn-primary w-full" onClick={signOut}>Log out and use another account</button>
         </div>
@@ -69,7 +71,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 function FullScreen({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-dvh flex-col items-center justify-center p-6 text-center">{children}</div>;
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-slate-50 p-6 text-center">
+      {children === "Loading…" ? (
+        <>
+          <Logo size={44} />
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" aria-label="Loading" />
+        </>
+      ) : children}
+    </div>
+  );
 }
 
 function LoginForm() {
@@ -79,7 +90,7 @@ function LoginForm() {
   const [msg, setMsg] = useState<string | null>(null);
   const [showPw, setShowPw] = useState(false);
 
-  // Log in only. The single owner account is set up once in Supabase; staff logins are created by the owner.
+  // Log in only. Owners are set up in Supabase; staff logins are created by an owner in Manage Team.
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -90,32 +101,65 @@ function LoginForm() {
   }
 
   return (
-    <FullScreen>
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 text-left">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-emerald-800">Shop Billing</h1>
-          <p className="text-sm text-slate-500">Log in to continue</p>
+    <div className="grid min-h-dvh grid-cols-1 bg-slate-50 lg:grid-cols-[1.1fr_1fr]">
+      {/* Laptop: brand panel */}
+      <section className="relative hidden overflow-hidden bg-emerald-800 p-12 text-white lg:flex lg:flex-col lg:justify-between">
+        <div className="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-emerald-700/60" aria-hidden />
+        <div className="absolute -bottom-32 -left-20 h-80 w-80 rounded-full bg-emerald-900/50" aria-hidden />
+        <div className="relative flex items-center gap-3">
+          <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25">
+            <Icon name="mic" size={24} />
+          </span>
+          <span className="text-lg font-semibold tracking-tight">{APP_NAME}</span>
         </div>
-        <label className="block text-sm font-medium">Email
-          <input className="input mt-1" type="email" placeholder="you@example.com" autoComplete="username"
-            value={email} onChange={(e) => setEmail(e.target.value)} required />
-        </label>
-        <label className="block text-sm font-medium">Password / PIN
-          <div className="relative mt-1">
-            <input className="input pr-20" type={showPw ? "text" : "password"} autoComplete="current-password"
-              value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
-            <button type="button" onClick={() => setShowPw((v) => !v)}
-              className="absolute inset-y-0 right-2 my-auto h-9 rounded-lg px-2 text-xs text-slate-600">
-              {showPw ? "Hide" : "Show"}
+        <div className="relative max-w-md space-y-5">
+          <h2 className="text-4xl leading-tight font-semibold tracking-tight">Speak the parts. Get the bill.</h2>
+          <ul className="space-y-3 text-emerald-50">
+            {["Voice billing in Hindi, Marathi and English", "Live stock with low-stock alerts", "Supplier bills read from a photo"].map((t) => (
+              <li key={t} className="flex items-center gap-3"><Icon name="check" size={18} className="text-emerald-300" />{t}</li>
+            ))}
+          </ul>
+        </div>
+        <p className="relative text-sm text-emerald-200">{SHOP_NAME}</p>
+      </section>
+
+      {/* Form */}
+      <section className="flex items-center justify-center p-6">
+        <form onSubmit={submit} className="w-full max-w-sm space-y-5">
+          <div className="space-y-3 text-center lg:text-left">
+            <div className="flex justify-center lg:hidden"><Logo size={48} /></div>
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Welcome back</h1>
+              <p className="mt-1 text-[15px] text-slate-500">Log in to <span className="lg:hidden">{APP_NAME}</span><span className="hidden lg:inline">continue</span></p>
+            </div>
+          </div>
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <label className="block text-sm font-medium text-slate-700">Email
+              <input className="input mt-1.5" type="email" placeholder="you@example.com" autoComplete="username"
+                value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </label>
+            <label className="block text-sm font-medium text-slate-700">Password / PIN
+              <div className="relative mt-1.5">
+                <input className="input pr-16" type={showPw ? "text" : "password"} autoComplete="current-password"
+                  value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+                <button type="button" onClick={() => setShowPw((v) => !v)}
+                  className="absolute inset-y-0 right-1.5 my-auto h-8 rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-slate-100">
+                  {showPw ? "Hide" : "Show"}
+                </button>
+              </div>
+            </label>
+            {msg && (
+              <p className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                <Icon name="alert" size={16} />{msg}
+              </p>
+            )}
+            <button className="btn-primary w-full" disabled={busy}>
+              {busy ? "Logging in…" : <>Log in <Icon name="arrowRight" size={18} /></>}
             </button>
           </div>
-        </label>
-        <button className="btn-primary w-full" disabled={busy}>
-          {busy ? "Logging in…" : "Log in"}
-        </button>
-        {msg && <p className="text-sm text-red-700">{msg}</p>}
-        <p className="text-center text-xs text-slate-500">No login? Ask the shop owner to add you.</p>
-      </form>
-    </FullScreen>
+          <p className="text-center text-sm text-slate-500">No login? Ask the shop owner to add you in Manage Team.</p>
+        </form>
+      </section>
+    </div>
   );
 }

@@ -16,12 +16,12 @@ const PAGE = 300; // rows rendered at a time (tap "Show more" for the rest)
 async function fetchRows(): Promise<Row[]> {
   const { data } = await supabaseBrowser()
     .from("items")
-    .select("id, brand, description, vehicle_models, part_number, customer_price, qty, min_qty, search_text")
+    .select("id, brand, description, vehicle_models, part_number, mrp, qty, min_qty, search_text")
     .eq("active", true)
     .order("brand")
     .order("description")
     .limit(5000);
-  return (data ?? []).map((r) => ({ ...r, id: Number(r.id), customer_price: Number(r.customer_price) })) as Row[];
+  return (data ?? []).map((r) => ({ ...r, id: Number(r.id), mrp: Number(r.mrp) })) as Row[];
 }
 
 export default function BulkStockPage() {
@@ -108,7 +108,7 @@ function BulkEditor() {
   return (
     <div className="pb-44">
       <div className="flex items-center justify-between px-4 pt-5 pb-3">
-        <h1 className="text-xl font-bold">Edit stock information</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Edit stock information</h1>
         <Link href="/inventory" className="text-sm text-slate-500 underline">Done</Link>
       </div>
 
@@ -123,7 +123,7 @@ function BulkEditor() {
             : "Type how many arrived from the supplier. It is added to current stock."}
         </p>
 
-        <input className="input" placeholder="Search brand, part, model…" value={q}
+        <input className="input" placeholder="Search company, part, model…" value={q}
           onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} />
         <div className="grid grid-cols-4 gap-2">
           {([["all", `All (${rows?.length ?? 0})`], ["low", "Low"], ["out", "Out"], ["edited", `Edited (${edits.size})`]] as [Filter, string][]).map(([f, label]) => (
@@ -177,7 +177,7 @@ function BulkEditor() {
                           value={e.min ?? ""} onChange={(ev) => setEdit(r.id, { min: ev.target.value.replace(/\D/g, "") })} />
                       </label>
                       <label className="flex items-center gap-1">Price ₹
-                        <input className="input !min-h-9 w-24 !px-2" inputMode="decimal" placeholder={String(r.customer_price)}
+                        <input className="input !min-h-9 w-24 !px-2" inputMode="decimal" placeholder={String(r.mrp)}
                           value={e.price ?? ""} onChange={(ev) => setEdit(r.id, { price: ev.target.value.replace(/[^\d.]/g, "") })} />
                       </label>
                     </div>
@@ -198,8 +198,8 @@ function BulkEditor() {
       </div>
 
       {detailsFor != null && (
-        <div className="fixed inset-0 z-30 flex items-end bg-black/40" onClick={() => setDetailsFor(null)}>
-          <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 pb-8" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-30 flex items-end bg-black/40 lg:items-center lg:justify-center" onClick={() => setDetailsFor(null)}>
+          <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white lg:max-w-2xl lg:rounded-3xl p-5 pb-8" onClick={(e) => e.stopPropagation()}>
             <h2 className="font-semibold">Edit all details</h2>
             <ItemForm itemId={detailsFor} onCancel={() => setDetailsFor(null)}
               onSaved={() => { setDetailsFor(null); setMsg({ ok: true, text: "Item details saved." }); setReload((n) => n + 1); }} />
@@ -207,7 +207,7 @@ function BulkEditor() {
         </div>
       )}
 
-      <div className="fixed inset-x-0 bottom-14 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 lg:left-60 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
         <div className="mx-auto max-w-xl space-y-2">
           {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</p>}
           {changes.list.length > 0 && (

@@ -45,7 +45,7 @@ async function main() {
     const it = l.item_id ? catalog.get(l.item_id) : null;
     console.log(
       `[${l.group.padEnd(9)}] ${l.checked ? "☑" : "☐"} x${l.qty}  "${l.heard_text}" → ` +
-        (it ? `#${it.id} ${it.brand} ${it.description} (${it.vehicle_models.join("/")}) ₹${it.customer_price}` : "NO MATCH") +
+        (it ? `#${it.id} ${it.brand} ${it.description} (${it.vehicle_models.join("/")}) ₹${it.mrp}` : "NO MATCH") +
         ` [${l.confidence}]`,
     );
   }

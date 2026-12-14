@@ -32,7 +32,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/sessions/[id]/p
 
       const [{ data: items, error: iErr }, { data: aliasRows, error: aErr }] = await Promise.all([
         db.from("items")
-          .select("id, brand, vehicle_models, description, part_number, customer_price, qty")
+          .select("id, brand, vehicle_models, description, part_number, mrp, qty")
           .eq("active", true)
           .order("id"),
         db.from("item_aliases")
@@ -69,7 +69,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/sessions/[id]/p
       const catalog = new Map<number, CatalogInfo>(
         (items ?? []).map((i) => [Number(i.id), {
           id: Number(i.id), brand: i.brand, description: i.description, vehicle_models: i.vehicle_models,
-          customer_price: Number(i.customer_price), qty: i.qty,
+          mrp: Number(i.mrp), qty: i.qty,
         }]),
       );
       const aliases: AliasRow[] = (aliasRows ?? []).map((a) => ({ ...a, item_id: Number(a.item_id) }));

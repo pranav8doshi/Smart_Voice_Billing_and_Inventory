@@ -1,0 +1,393 @@
+"use client";
+// All billing state + logic, shared by the phone view and the laptop (desktop) view.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
+import type { ReviewGroup, ReviewLine } from "@/lib/matching/resolve";
+import { toItemInfo, type ItemInfo } from "@/components/ItemSearch";
+import { useAuth } from "@/components/AuthProvider";
+
+export type EditorLine = {
+  key: string;
+  item_id: number | null;
+  qty: number;
+  unit_price: number | null; // null = use the item's MRP
+  disc?: string | null; // owner-typed discount % (kept as typed; null = derived from price)
+  rate?: number | null; // owner-set rate for this line (null = item MRP, or catalog price if no MRP)
+  checked: boolean;
+  group: ReviewGroup | "added";
+  heard_text: string;
+  heard_key: string;
+  english_name: string;
+  status: ReviewLine["status"] | "requested";
+  // the AI's original proposal (for learning + accuracy)
+  ai_item_id: number | null;
+  ai_qty: number | null;
+  alternatives: number[];
+  from_alias: boolean;
+};
+
+export type SessionRow = {
+  id: string;
+  status: string;
+  transcript: string | null;
+  ai_items: ReviewLine[] | null;
+  error: string | null;
+  audio_path: string | null;
+};
+
+export type PaymentMode = "cash" | "upi" | "credit";
+
+export const GROUP_META: Record<EditorLine["group"], { title: string; tone: string; row: string }> = {
+  sure: { title: "Sure", tone: "border-l-emerald-500", row: "" },
+  check: { title: "Check these", tone: "border-l-amber-500", row: "bg-amber-50" },
+  out_of_stock: { title: "Out of stock", tone: "border-l-red-500", row: "bg-red-50" },
+  unmatched: { title: "Not found in catalog — pick the part", tone: "border-l-red-300", row: "bg-red-50" },
+  maybe: { title: "Maybe (asked price / said no)", tone: "border-l-slate-300", row: "bg-slate-50 text-slate-500" },
+  added: { title: "Added by you", tone: "border-l-sky-500", row: "" },
+};
+export const GROUP_ORDER: EditorLine["group"][] = ["sure", "check", "added", "unmatched", "out_of_stock", "maybe"];
+
+function seedLines(ai: ReviewLine[]): EditorLine[] {
+  return ai.map((l) => ({
+    key: l.key,
+    item_id: l.item_id,
+    qty: l.qty,
+    unit_price: null,
+    checked: l.checked,
+    group: l.group,
+    heard_text: l.heard_text,
+    heard_key: l.heard_key,
+    english_name: l.english_name,
+    status: l.status,
+    ai_item_id: l.item_id,
+    ai_qty: l.qty,
+    alternatives: l.alternatives,
+    from_alias: l.source === "alias",
+  }));
+}
+
+// ───────── line pricing: Rate → Disc % → Net rate (all per piece) ─────────
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Current pricing of a line (rate defaults to MRP, else catalog price). */
+export function linePricing(line: EditorLine, item: ItemInfo) {
+  const catalogRate = Number(item.mrp ?? 0);
+  const rate = line.rate ?? catalogRate;
+  const price = line.unit_price ?? catalogRate;
+  const derived = rate > 0 && price < rate ? round2((1 - price / rate) * 100) : 0;
+  const discText = line.disc ?? (derived ? String(derived) : "");
+  return { rate, price, derived, discText, amount: price * line.qty };
+}
+
+/** Patch when the owner edits the rate: keep the discount %, recalculate the net rate. */
+export function patchRate(line: EditorLine, item: ItemInfo, text: string): Partial<EditorLine> {
+  const r = Number(text.replace(/[^\d.]/g, "")) || 0;
+  const d = Math.min(100, Number(linePricing(line, item).discText) || 0);
+  return { rate: r, unit_price: round2(r * (1 - d / 100)) };
+}
+
+/** Patch when the owner edits the discount %: net rate = rate − discount. */
+export function patchDisc(line: EditorLine, item: ItemInfo, text: string): Partial<EditorLine> {
+  const t = text.replace(/[^\d.]/g, "");
+  const d = Math.min(100, Number(t) || 0);
+  return { disc: t, unit_price: round2(linePricing(line, item).rate * (1 - d / 100)) };
+}
+
+/** Patch when the owner edits the net rate directly: discount % follows. */
+export function patchPrice(text: string): Partial<EditorLine> {
+  return { disc: null, unit_price: text === "" ? null : Number(text.replace(/[^\d.]/g, "")) || 0 };
+}
+
+// ───────── the hook ─────────
+
+export function useBillEditor(sessionId?: string) {
+  const router = useRouter();
+  const isOwner = useAuth().profile.role === "owner"; // only the owner may change prices (DB enforces too)
+  const [session, setSession] = useState<SessionRow | null>(null);
+  const [lines, setLines] = useState<EditorLine[]>([]);
+  const [items, setItems] = useState<Map<number, ItemInfo>>(new Map());
+  const [payment, setPayment] = useState<PaymentMode>("cash");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerAddress, setCustomerAddress] = useState("");
+  const [pkgFwd, setPkgFwd] = useState("");
+  // Round off, e.g. "-0.23" (added to the bill total). Payment is automatic: cash/UPI = paid in full, credit = added to balance.
+  const [roundOff, setRoundOff] = useState("");
+  const [prevOverride, setPrevOverride] = useState<string | null>(null); // owner-typed previous balance (null = automatic)
+  // Bill number: shows the next free number; typing one overrides it (null = automatic, assigned when saving).
+  const [billNo, setBillNo] = useState<string | null>(null);
+  const [suggestedBillNo, setSuggestedBillNo] = useState("");
+  const [billDate, setBillDate] = useState(() => new Date().toLocaleDateString("en-CA")); // YYYY-MM-DD, local day
+  const [picker, setPicker] = useState<{ lineKey: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showTranscript, setShowTranscript] = useState(false);
+
+  const [dbOutdated, setDbOutdated] = useState(false); // migration 0010 not installed in Supabase yet
+  const fetchNextBillNo = useCallback(() => {
+    supabaseBrowser().rpc("next_bill_no").then(({ data, error: err }) => {
+      if (err) setDbOutdated(true);
+      else if (data != null) setSuggestedBillNo(String(data));
+    });
+  }, []);
+  useEffect(() => {
+    fetchNextBillNo();
+  }, [fetchNextBillNo]);
+
+  /**
+   * Clear the whole form after Save / Cancel. Next.js keeps visited pages alive (Activity), so without this
+   * the old customer, items, bill number and date would still be there when the page is shown again.
+   */
+  function resetForm() {
+    setLines([]);
+    setPayment("cash");
+    setCustomerName("");
+    setCustomerPhone("");
+    setCustomerAddress("");
+    setPkgFwd("");
+    setRoundOff("");
+    setPrevOverride(null);
+    setBillNo(null);
+    setBillDate(new Date().toLocaleDateString("en-CA"));
+    setPicker(null);
+    setError(null);
+    setSuggestedBillNo("");
+    fetchNextBillNo();
+  }
+
+  // Balance is remembered together with the customer it belongs to, so editing the name/phone never shows a stale one.
+  const [balanceFor, setBalanceFor] = useState<{ key: string; value: number } | null>(null);
+  const custName = customerName.trim();
+  const custPhone = customerPhone.replace(/\D/g, "");
+  const custKey = custPhone.length >= 6 ? `p:${custPhone.slice(-10)}` : custName.length >= 2 ? `n:${custName.toLowerCase()}` : "";
+  const prevBalance = balanceFor && balanceFor.key === custKey ? balanceFor.value : null;
+
+  // Look up this customer's running balance once a phone or name is entered.
+  useEffect(() => {
+    if (!custKey) return;
+    const t = window.setTimeout(() => {
+      supabaseBrowser().rpc("customer_balance", { p_name: custName || null, p_phone: custPhone.length >= 6 ? custPhone : null })
+        .then(({ data, error: err }) => { if (!err) setBalanceFor({ key: custKey, value: Number(data) }); });
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [custKey, custName, custPhone]);
+
+  const loadItems = useCallback(async (ids: number[]) => {
+    const missing = Array.from(new Set(ids)).filter((id) => !items.has(id));
+    if (missing.length === 0) return;
+    const { data } = await supabaseBrowser()
+      .from("items")
+      .select("id, brand, description, vehicle_models, part_number, mrp, qty, min_qty")
+      .in("id", missing);
+    setItems((prev) => {
+      const next = new Map(prev);
+      (data ?? []).forEach((r) => next.set(Number(r.id), toItemInfo(r as ItemInfo)));
+      return next;
+    });
+  }, [items]);
+
+  /** Store a freshly loaded session and seed editable lines from its AI proposal. */
+  const applySession = useCallback((data: SessionRow) => {
+    setSession(data);
+    if (!data.ai_items) return;
+    const seeded = seedLines(data.ai_items);
+    setLines(seeded);
+    loadItems(seeded.flatMap((l) => [...(l.item_id ? [l.item_id] : []), ...l.alternatives]));
+  }, [loadItems]);
+
+  // Load the session (and poll while processing).
+  useEffect(() => {
+    if (!sessionId) return;
+    let stop = false;
+    let timer: number | undefined;
+    const load = async () => {
+      const { data, error: err } = await supabaseBrowser()
+        .from("recording_sessions")
+        .select("id, status, transcript, ai_items, error, audio_path")
+        .eq("id", sessionId)
+        .maybeSingle();
+      if (stop) return;
+      if (err || !data) {
+        setError(err?.message ?? "Session not found");
+        return;
+      }
+      applySession(data as SessionRow);
+      if (data.status === "processing" || data.status === "uploaded") timer = window.setTimeout(load, 2000);
+    };
+    load();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per session id; applySession changes as items load
+  }, [sessionId]);
+
+  const priceOf = (l: EditorLine) =>
+    l.unit_price ?? (l.item_id ? items.get(l.item_id)?.mrp ?? 0 : 0);
+
+  const billLines = lines.filter((l) => l.checked && l.item_id);
+  const total = billLines.reduce((s, l) => s + priceOf(l) * l.qty, 0);
+  const totalQty = billLines.reduce((s, l) => s + l.qty, 0);
+  // Bottom of the bill: Pkg.&Fwd. (owner only), round off, and the customer's running balance.
+  const pkgNum = isOwner ? Number(pkgFwd) || 0 : 0;
+  const roundNum = Math.round((Number(roundOff) || 0) * 100) / 100;
+  const grand = Math.max(0, total + pkgNum + roundNum);
+  const receivedNum = payment === "credit" ? 0 : grand;
+  // Owner can type the previous balance (e.g. old udhaar from the paper book); otherwise it's looked up.
+  const prevUsed = isOwner && prevOverride !== null && prevOverride !== "" ? Number(prevOverride) || 0 : prevBalance ?? 0;
+  const balanceAfter = prevUsed + grand - receivedNum;
+  const stockProblems = billLines.filter((l) => (items.get(l.item_id!)?.qty ?? 0) < l.qty);
+
+  const grouped = useMemo(() => {
+    const g = new Map<EditorLine["group"], EditorLine[]>();
+    for (const l of lines) g.set(l.group, [...(g.get(l.group) ?? []), l]);
+    return GROUP_ORDER.filter((k) => g.has(k)).map((k) => [k, g.get(k)!] as const);
+  }, [lines]);
+
+  function update(key: string, patch: Partial<EditorLine>) {
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  }
+
+  /** Add an item (or +1 if it's already on the bill), or put it on the line being changed. Returns the line key. */
+  function pickItem(item: ItemInfo, targetKey: string | null = picker?.lineKey ?? null): string {
+    setItems((prev) => new Map(prev).set(item.id, { ...(prev.get(item.id) ?? {}), ...item }));
+    // Older search results may not carry MRP (before migration 0012); fetch it so prices are right.
+    if (item.mrp === undefined || Number.isNaN(item.mrp)) {
+      supabaseBrowser().from("items").select("mrp").eq("id", item.id).maybeSingle().then(({ data }) => {
+        if (data) setItems((prev) => new Map(prev).set(item.id, { ...(prev.get(item.id) ?? item), mrp: Number(data.mrp ?? 0) }));
+      });
+    }
+    setPicker(null);
+    if (targetKey) {
+      update(targetKey, { item_id: item.id, unit_price: null, disc: null, rate: null, checked: item.qty > 0 });
+      return targetKey;
+    }
+    const existing = lines.find((l) => l.item_id === item.id);
+    if (existing) {
+      update(existing.key, { checked: true, qty: existing.qty + 1 });
+      return existing.key;
+    }
+    const key = `add${Date.now()}`;
+    setLines((ls) => [...ls, {
+      key, item_id: item.id, qty: 1, unit_price: null, checked: item.qty > 0,
+      group: "added", heard_text: "", heard_key: "", english_name: "", status: "requested",
+      ai_item_id: null, ai_qty: null, alternatives: [], from_alias: false,
+    }]);
+    return key;
+  }
+
+  /** Swap a line to one of the AI's alternatives. */
+  function chooseAlternative(line: EditorLine, altId: number) {
+    const alt = items.get(altId);
+    if (!alt) return;
+    update(line.key, {
+      item_id: altId, unit_price: null, disc: null, rate: null, checked: alt.qty > 0,
+      alternatives: line.item_id ? [line.item_id, ...line.alternatives.filter((x) => x !== altId)] : line.alternatives.filter((x) => x !== altId),
+    });
+  }
+
+  /** Put a suggested-but-not-included line (voice: maybe / low confidence) on the bill. */
+  function include(key: string) {
+    update(key, { checked: true });
+  }
+
+  function removeLine(key: string) {
+    setLines((ls) => ls.filter((l) => l.key !== key));
+  }
+
+  /** Throw this bill away without saving (a recording is marked discarded so it leaves "Waiting for review"). */
+  async function cancelBill() {
+    if (lines.length > 0 && !window.confirm("Cancel this bill? Nothing will be saved and stock won't change.")) return;
+    setBusy(true);
+    if (sessionId) {
+      await apiFetch(`/api/sessions/${sessionId}/discard`, { method: "POST" }).catch(() => null);
+    }
+    resetForm();
+    setBusy(false);
+    router.replace("/");
+  }
+
+  async function retry() {
+    if (!sessionId) return;
+    setBusy(true);
+    setError(null);
+    const res = await apiFetch(`/api/sessions/${sessionId}/process`, { method: "POST" });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) setError(body.error ?? "Processing failed");
+    const { data } = await supabaseBrowser()
+      .from("recording_sessions").select("id, status, transcript, ai_items, error, audio_path")
+      .eq("id", sessionId).maybeSingle();
+    if (data) applySession(data as SessionRow);
+    setBusy(false);
+  }
+
+  async function submit() {
+    if (busy) return;
+    setError(null);
+    if (billLines.length === 0) return setError("Tick at least one item.");
+    if (stockProblems.length) return setError("Some items don't have enough stock. Untick them or fix stock first.");
+    if (payment === "credit" && !customerName.trim() && !customerPhone.trim()) {
+      return setError("Credit bill needs a customer name or phone.");
+    }
+    setBusy(true);
+    const payload = {
+      session_id: sessionId ?? null,
+      payment_mode: payment,
+      customer_name: customerName,
+      customer_phone: customerPhone,
+      customer_address: customerAddress,
+      pkg_fwd: pkgNum,
+      round_off: roundNum,
+      previous_balance: isOwner && prevOverride !== null && prevOverride !== "" ? prevUsed : null,
+      // Only send a typed number; otherwise the server takes the next free one (safe with two counters billing at once).
+      bill_no: billNo !== null && billNo !== "" && billNo !== suggestedBillNo ? Number(billNo) : null,
+      bill_date: billDate,
+      lines: billLines.map((l) => {
+        const catalogPrice = items.get(l.item_id!)?.mrp ?? 0;
+        const unchanged = l.item_id === l.ai_item_id && l.qty === l.ai_qty
+          && (l.unit_price == null || l.unit_price === catalogPrice);
+        const source = l.ai_item_id == null ? "manual" : unchanged ? "ai_correct" : "ai_edited";
+        return {
+          item_id: l.item_id,
+          qty: l.qty,
+          unit_price: priceOf(l),
+          rate: l.rate ?? null, // owner-set rate (printed in the MRP column); null = item MRP
+          source,
+          heard_text: l.heard_text,
+          heard_key: l.heard_key, // alias learning: heard phrase → final item
+        };
+      }),
+      lost: lines
+        .filter((l) => !l.checked && l.status === "requested" && (l.group === "out_of_stock" || l.group === "unmatched"))
+        .map((l) => ({
+          mention: l.heard_text || l.english_name,
+          item_id: l.item_id,
+          reason: l.item_id ? "out_of_stock" : "not_carried",
+        })),
+    };
+    const { data, error: err } = await supabaseBrowser().rpc("submit_bill", { payload });
+    setBusy(false);
+    if (err) return setError(err.message);
+    resetForm(); // next time this screen is shown it starts as a new, empty bill
+    router.replace(`/bills/${data}`);
+  }
+
+  const processing = !!session && (session.status === "processing" || session.status === "uploaded");
+  const submitted = session?.status === "submitted";
+  const loading = !!sessionId && !session && !error;
+
+  return {
+    sessionId, isOwner, session, lines, items, grouped, loading, processing, submitted,
+    payment, setPayment, customerName, setCustomerName, customerPhone, setCustomerPhone,
+    customerAddress, setCustomerAddress, pkgFwd, setPkgFwd, roundOff, setRoundOff, roundNum,
+    prevOverride, setPrevOverride, prevBalance, prevUsed,
+    billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
+    picker, setPicker, busy, error, showTranscript, setShowTranscript,
+    billLines, total, totalQty, grand, balanceAfter,
+    include, update, pickItem, chooseAlternative, removeLine, cancelBill, retry, submit,
+  };
+}
+
+export type BillState = ReturnType<typeof useBillEditor>;

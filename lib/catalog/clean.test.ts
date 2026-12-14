@@ -31,7 +31,7 @@ describe("splitModels", () => {
 });
 
 describe("cleanRow", () => {
-  it("maps prices: c_price → customer_price, final_price → cost, m_price 0 → null", () => {
+  it("maps prices: mrp is the selling price, final_price → cost, m_price ignored", () => {
     const item = cleanRow({
       id: " 30", company_name: "LUMAX ", part_number: "216HLADT", car_model: "HF",
       description: "HEAD LIGHT ASSM", mrp: "527", discount: "35", final_price: "342.55",
@@ -40,9 +40,8 @@ describe("cleanRow", () => {
     expect(item.brand).toBe("Lumax");
     expect(item.description).toBe("Head Light Assembly");
     expect(item.category).toBe("lighting");
-    expect(item.customer_price).toBe(500);
+    expect(item.mrp).toBe(527);
     expect(item.cost_price).toBe(342.55);
-    expect(item.mechanic_price).toBeNull();
     expect(item.qty).toBe(0);
     expect(item.min_qty).toBe(2);
   });
@@ -57,6 +56,6 @@ describe("sample-items.csv (fake prices; the real items.csv stays private)", () 
     expect(ids.size).toBe(rows.length);
     const r48 = rows.find((r) => r!.id === 48)!;
     expect(r48.vehicle_models).toEqual(["ACTIVA 110HET", "3G"]);
-    expect(rows.every((r) => r!.customer_price >= 0)).toBe(true);
+    expect(rows.every((r) => r!.mrp >= 0)).toBe(true);
   });
 });

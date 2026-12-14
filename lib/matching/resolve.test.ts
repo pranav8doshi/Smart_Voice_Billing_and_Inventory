@@ -4,10 +4,10 @@ import { resolveMentions, type AliasRow, type CatalogInfo } from "./resolve";
 
 const catalog = new Map<number, CatalogInfo>(
   [
-    { id: 18, brand: "Hero", description: "Front And Rear Wheel Bearing", vehicle_models: ["ALL"], customer_price: 105, qty: 10 },
-    { id: 22, brand: "Hero", description: "Petrol Pipe", vehicle_models: ["ALL"], customer_price: 17, qty: 5 },
-    { id: 26, brand: "KSPL", description: "Petrol Pipe", vehicle_models: ["ALL"], customer_price: 20, qty: 5 },
-    { id: 30, brand: "Lumax", description: "Head Light Assembly", vehicle_models: ["HF"], customer_price: 500, qty: 0 },
+    { id: 18, brand: "Hero", description: "Front And Rear Wheel Bearing", vehicle_models: ["ALL"], mrp: 105, qty: 10 },
+    { id: 22, brand: "Hero", description: "Petrol Pipe", vehicle_models: ["ALL"], mrp: 17, qty: 5 },
+    { id: 26, brand: "KSPL", description: "Petrol Pipe", vehicle_models: ["ALL"], mrp: 20, qty: 5 },
+    { id: 30, brand: "Lumax", description: "Head Light Assembly", vehicle_models: ["HF"], mrp: 500, qty: 0 },
   ].map((c) => [c.id, c]),
 );
 
@@ -67,7 +67,7 @@ describe("resolveMentions", () => {
 
   it("never marks 'sure' when same brand+part exists on other rows, and offers them", () => {
     const withTwin = new Map(catalog);
-    withTwin.set(31, { id: 31, brand: "Hero", description: "Petrol Pipe", vehicle_models: ["SPL"], customer_price: 25, qty: 3 });
+    withTwin.set(31, { id: 31, brand: "Hero", description: "Petrol Pipe", vehicle_models: ["SPL"], mrp: 25, qty: 3 });
     const r = resolveMentions([m({ item_id: 22, confidence: "high" })], withTwin, []);
     expect(r[0]).toMatchObject({ item_id: 22, confidence: "medium", group: "check", checked: true });
     expect(r[0].alternatives).toContain(31);

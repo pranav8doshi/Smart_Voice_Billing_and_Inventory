@@ -2,10 +2,10 @@
 
 export type BulkRow = {
   id: number; brand: string; description: string; part_number: string | null;
-  customer_price: number; qty: number; min_qty: number;
+  mrp: number; qty: number; min_qty: number;
 };
 export type BulkEdit = { count?: string; add?: string; min?: string; price?: string };
-export type BulkChange = { item_id: number; set_qty?: number; add_qty?: number; min_qty?: number; customer_price?: number };
+export type BulkChange = { item_id: number; set_qty?: number; add_qty?: number; min_qty?: number; mrp?: number };
 
 /** Turn the edit map into RPC changes, skipping no-ops and collecting validation errors. */
 export function buildChanges(edits: Map<number, BulkEdit>, byId: Map<number, BulkRow>) {
@@ -29,7 +29,7 @@ export function buildChanges(edits: Map<number, BulkEdit>, byId: Map<number, Bul
         errors.push(`${name}: invalid price`);
         continue;
       }
-      if (p !== r.customer_price) c.customer_price = p;
+      if (p !== r.mrp) c.mrp = p;
     }
     if (Object.keys(c).length > 1) list.push(c);
   }

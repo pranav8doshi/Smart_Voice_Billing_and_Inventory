@@ -1,32 +1,55 @@
 @import "tailwindcss";
 
+/* ───────── Design tokens ─────────
+   Primary: emerald-700 (#047857) — buttons, active nav, key totals (minority of pixels).
+   Neutrals: slate — ~90% of the UI. Supporting: amber = warning / low stock, red = error / out of stock,
+   sky = info. Never colour alone: always pair with text or an icon. */
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+}
+
 body {
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif;
   -webkit-tap-highlight-color: transparent;
+  font-feature-settings: "cv11", "ss01";
+  text-rendering: optimizeLegibility;
 }
 
 @layer components {
+  /* Buttons: 8px corners, clear hover/focus, 48px touch height on phones (44px on laptops). */
   .btn-primary {
-    @apply inline-flex min-h-12 items-center justify-center rounded-xl bg-emerald-700 px-5 font-semibold text-white active:bg-emerald-800 disabled:opacity-50;
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-5 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 focus-visible:outline-none active:bg-emerald-900 disabled:pointer-events-none disabled:opacity-50 lg:min-h-11;
   }
   .btn-secondary {
-    @apply inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 bg-white px-5 font-medium text-slate-800 active:bg-slate-100 disabled:opacity-50;
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 text-[15px] font-medium text-slate-800 shadow-sm transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 focus-visible:outline-none active:bg-slate-100 disabled:pointer-events-none disabled:opacity-50 lg:min-h-11;
   }
   .btn-danger {
-    @apply inline-flex min-h-12 items-center justify-center rounded-xl bg-red-600 px-5 font-semibold text-white active:bg-red-700 disabled:opacity-50;
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-red-600 px-5 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 lg:min-h-11;
   }
   .input {
-    @apply block min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-200;
+    @apply block min-h-12 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-base text-slate-900 shadow-sm transition-colors outline-none placeholder:text-slate-400 hover:border-slate-400 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-600/15 disabled:bg-slate-100 lg:min-h-11 lg:text-[15px];
   }
   .card {
-    @apply rounded-2xl border border-slate-200 bg-white p-4 shadow-sm;
+    @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm;
   }
   .page-title {
-    @apply px-4 pt-5 pb-3 text-xl font-bold;
+    @apply px-4 pt-6 pb-3 text-2xl font-semibold tracking-tight text-slate-900 lg:px-6;
+  }
+  .section-title {
+    @apply text-xs font-semibold tracking-wider text-slate-500 uppercase;
   }
   .stepper {
-    @apply inline-flex h-12 w-12 items-center justify-center rounded-xl border border-slate-300 bg-white text-xl font-bold active:bg-slate-100;
+    @apply inline-flex h-12 w-12 items-center justify-center rounded-lg border border-slate-300 bg-white text-xl font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 active:bg-slate-100;
   }
+  .kbd {
+    @apply rounded border border-slate-300 bg-white px-1.5 py-px font-mono text-[11px] text-slate-700 shadow-[0_1px_0_rgb(203_213_225)];
+  }
+
+  /* Soft status pills (text always included; colour is never the only signal). */
+  .badge-success { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ring-1 ring-inset bg-emerald-50 text-emerald-800 ring-emerald-600/20; }
+  .badge-warning { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ring-1 ring-inset bg-amber-50 text-amber-800 ring-amber-600/20; }
+  .badge-danger { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ring-1 ring-inset bg-red-50 text-red-700 ring-red-600/20; }
+  .badge-neutral { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ring-1 ring-inset bg-slate-100 text-slate-700 ring-slate-500/20; }
+  .badge-info { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ring-1 ring-inset bg-sky-50 text-sky-800 ring-sky-600/20; }
 }
 
 @media print {

@@ -1,4 +1,5 @@
 "use client";
+import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
 import { useAuth } from "@/components/AuthProvider";
@@ -11,7 +12,7 @@ export default function SettingsPage() {
   return (
     <OwnerOnly>
       <div className="space-y-4 px-4 pb-6">
-        <h1 className="page-title !px-0">Settings</h1>
+        <h1 className="page-title !px-0">Manage Team</h1>
         <Users />
       </div>
     </OwnerOnly>
@@ -164,8 +165,8 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end bg-black/40" onClick={onClose}>
-      <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 pb-8" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-30 flex items-end bg-black/40 lg:items-center lg:justify-center" onClick={onClose}>
+      <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white lg:max-w-2xl lg:rounded-3xl p-5 pb-8" onClick={(e) => e.stopPropagation()}>
         <h2 className="font-semibold">Edit {user.role} · {user.email}</h2>
         <label className="block text-sm">Name
           <input className="input mt-1" value={name} onChange={(e) => setName(e.target.value)} />
@@ -198,7 +199,7 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
             </div>
           ) : user.role === "staff" ? (
             <button className="btn-secondary w-full" disabled={busy || user.disabled} onClick={() => setConfirmRole("owner")}>
-              👑 Make owner
+              <Icon name="crown" size={18} /> Make owner
             </button>
           ) : (
             <>

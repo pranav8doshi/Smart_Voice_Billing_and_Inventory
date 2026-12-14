@@ -39,7 +39,7 @@ beforeAll(async () => {
   await db.query(`insert into auth.users (id, email, raw_app_meta_data) values ($1, 'staff@shop.test', '{"shop_role":"staff"}')`, [STAFF]);
   await db.query(`insert into auth.users (id, email) values ($1, 'stranger@example.com')`, [STRANGER]);
   await db.exec(`
-    insert into public.items (id, brand, brand_norm, vehicle_models, description, description_norm, category, customer_price, cost_price, qty, min_qty)
+    insert into public.items (id, brand, brand_norm, vehicle_models, description, description_norm, category, mrp, cost_price, qty, min_qty)
     values (18, 'Hero', 'hero', '{ALL}', 'Front And Rear Wheel Bearing', 'front and rear wheel bearing', 'bearing', 105, 84, 0, 2),
            (22, 'Hero', 'hero', '{ALL}', 'Petrol Pipe', 'petrol pipe', 'fuel', 17, 17, 0, 2),
            (30, 'Lumax', 'lumax', '{HF}', 'Head Light Assembly', 'head light assembly', 'lighting', 500, 342.55, 0, 1);
@@ -148,7 +148,7 @@ describe("migration + RPCs", () => {
 
     it("staff can read item basics but not cost price", async () => {
       await asRole("authenticated", STAFF);
-      const ok = await db.query(`select id, description, customer_price, qty from public.items`);
+      const ok = await db.query(`select id, description, mrp, qty from public.items`);
       expect(ok.rows.length).toBe(3);
       await expect(db.query(`select cost_price from public.items`)).rejects.toThrow(/permission denied/);
     });
@@ -216,16 +216,16 @@ describe("bulk_update_stock", () => {
     const r = await db.query<{ bulk_update_stock: number }>(`select public.bulk_update_stock($1::jsonb, 'stock count')`, [
       JSON.stringify([
         { item_id: 30, set_qty: 7, min_qty: 3 },
-        { item_id: 22, add_qty: 4, customer_price: 18 },
+        { item_id: 22, add_qty: 4, mrp: 18 },
         { item_id: 18, min_qty: 4 }, // unchanged value → not counted
       ]),
     ]);
     expect(r.rows[0].bulk_update_stock).toBe(2);
     await db.exec("reset role");
-    const after = await db.query<{ id: number; qty: number; min_qty: number; customer_price: string }>(
-      `select id, qty, min_qty, customer_price from public.items where id in (22, 30) order by id`);
+    const after = await db.query<{ id: number; qty: number; min_qty: number; mrp: string }>(
+      `select id, qty, min_qty, mrp from public.items where id in (22, 30) order by id`);
     expect(after.rows[0]).toMatchObject({ qty: q22 + 4 });
-    expect(Number(after.rows[0].customer_price)).toBe(18);
+    expect(Number(after.rows[0].mrp)).toBe(18);
     expect(after.rows[1]).toMatchObject({ qty: 7, min_qty: 3 });
     const mv = await db.query<{ reason: string; delta: number }>(
       `select reason, delta from public.stock_movements where note = 'stock count' order by item_id`);
@@ -308,10 +308,10 @@ describe("price edits are owner-only", () => {
     await db.exec("reset role");
     await as(STAFF);
     await db.exec("set role authenticated");
-    const u = await db.query(`update public.items set customer_price = 1 where id = 18`);
-    expect(u.affectedRows).toBe(0);
+    // Prices change only through owner RPCs: a direct MRP update is refused outright.
+    await expect(db.query(`update public.items set mrp = 1 where id = 18`)).rejects.toThrow(/permission denied/);
     await expect(db.query(`select public.change_stock(18, 1, 'purchase')`)).rejects.toThrow(/owner only/);
-    await expect(db.query(`select public.bulk_update_stock('[{"item_id":18,"customer_price":1}]'::jsonb)`)).rejects.toThrow(/owner only/);
+    await expect(db.query(`select public.bulk_update_stock('[{"item_id":18,"mrp":1}]'::jsonb)`)).rejects.toThrow(/owner only/);
     await db.exec("reset role");
   });
 });
@@ -321,12 +321,12 @@ describe("owner admin (0006)", () => {
     await db.exec("reset role");
     await as(STAFF);
     await db.exec("set role authenticated");
-    await expect(db.query(`select public.owner_save_item('{"brand":"X","description":"Y","customer_price":1}'::jsonb)`))
+    await expect(db.query(`select public.owner_save_item('{"brand":"X","description":"Y","mrp":1}'::jsonb)`))
       .rejects.toThrow(/owner only/);
     await as(OWNER);
     const r = await db.query<{ owner_save_item: number }>(`select public.owner_save_item($1::jsonb)`, [JSON.stringify({
       brand: "Minda", description: "Ignition Switch", part_number: "SW 15003", vehicle_models: ["HF", "SPL"],
-      category: "electrical", mrp: 393, discount_pct: 30, cost_price: 275.1, customer_price: 350, mechanic_price: 320,
+      category: "electrical", mrp: 393, discount_pct: 30, cost_price: 275.1,
       min_qty: 1, rack_location: "B2", opening_qty: 6,
     })]);
     const id = Number(r.rows[0].owner_save_item);
@@ -346,13 +346,13 @@ describe("owner admin (0006)", () => {
     await db.exec("set role authenticated");
     await db.query(`select public.owner_save_item($1::jsonb)`, [JSON.stringify({
       id: 30, brand: "Lumax", description: "Head Light Assembly LED", vehicle_models: ["HF DELUXE"],
-      customer_price: 550, cost_price: 360, mrp: 600, min_qty: 2, active: true, opening_qty: 99,
+      mrp: 550, cost_price: 360, min_qty: 2, active: true, opening_qty: 99,
     })]);
     await db.exec("reset role");
-    const it = await db.query<{ description: string; customer_price: string; qty: number }>(
-      `select description, customer_price, qty from public.items where id = 30`);
+    const it = await db.query<{ description: string; mrp: string; qty: number }>(
+      `select description, mrp, qty from public.items where id = 30`);
     expect(it.rows[0].description).toBe("Head Light Assembly LED");
-    expect(Number(it.rows[0].customer_price)).toBe(550);
+    expect(Number(it.rows[0].mrp)).toBe(550);
     expect(it.rows[0].qty).not.toBe(99); // opening_qty only applies to new items
   });
 
@@ -433,16 +433,16 @@ describe("excel import (0009)", () => {
     const before = await db.query<{ id: number; qty: number }>(`select id, qty from public.items where id in (18, 22) order by id`);
     const r = await db.query<{ apply_item_changes: { created: number; updated: number; added: number } }>(
       `select public.apply_item_changes($1::jsonb, 'stock file')`, [JSON.stringify([
-        { op: "create", fields: { brand: "NGK", description: "Spark Plug", part_number: "CR7HSA", customer_price: 120, cost_price: 80, vehicle_models: ["ALL"] }, qty: 12 },
-        { op: "update", id: 18, fields: { customer_price: 110, rack_location: "A1" }, set_qty: 9 },
+        { op: "create", fields: { brand: "NGK", description: "Spark Plug", part_number: "CR7HSA", mrp: 120, cost_price: 80, vehicle_models: ["ALL"] }, qty: 12 },
+        { op: "update", id: 18, fields: { mrp: 110, rack_location: "A1" }, set_qty: 9 },
         { op: "add", id: 22, add_qty: 5 },
       ])]);
     expect(r.rows[0].apply_item_changes).toEqual({ created: 1, updated: 1, added: 1 });
     await db.exec("reset role");
-    const it18 = await db.query<{ qty: number; customer_price: string; rack_location: string; description: string }>(
-      `select qty, customer_price, rack_location, description from public.items where id = 18`);
+    const it18 = await db.query<{ qty: number; mrp: string; rack_location: string; description: string }>(
+      `select qty, mrp, rack_location, description from public.items where id = 18`);
     expect(it18.rows[0]).toMatchObject({ qty: 9, rack_location: "A1", description: "Front And Rear Wheel Bearing" });
-    expect(Number(it18.rows[0].customer_price)).toBe(110);
+    expect(Number(it18.rows[0].mrp)).toBe(110);
     const it22 = await db.query<{ qty: number }>(`select qty from public.items where id = 22`);
     expect(it22.rows[0].qty).toBe(before.rows[1].qty + 5);
     const ngk = await db.query<{ qty: number }>(`select qty from public.items where part_number = 'CR7HSA'`);
@@ -458,7 +458,7 @@ describe("excel import (0009)", () => {
     await expect(db.query(`select public.apply_item_changes($1::jsonb)`, [JSON.stringify([
       { op: "add", id: 22, add_qty: 3 },
       { op: "create", fields: { brand: "X", description: "No price" }, qty: 1 },
-    ])])).rejects.toThrow(/customer price/);
+    ])])).rejects.toThrow(/needs an MRP/);
     const after = await db.query<{ qty: number }>(`select qty from public.items where id = 22`);
     expect(after.rows[0].qty).toBe(before.rows[0].qty);
   });
@@ -475,7 +475,7 @@ describe("bill print + customer balance (0010)", () => {
     await db.exec("reset role");
     await as(OWNER);
     await db.query(`select public.change_stock(18, 20, 'purchase')`);
-    await db.query(`update public.items set customer_price = 100, mrp = 120 where id = 18`);
+    await db.query(`update public.items set mrp = 100 where id = 18`);
   });
 
   it("credit bill: address saved, nothing received, balance carried to the next bill", async () => {
@@ -542,12 +542,12 @@ describe("owner-typed previous balance and line rate (0010)", () => {
     expect(ob.rows[0]).toMatchObject({ previous_balance: "500.00", total: "240.00", balance_after: "740.00" });
     const oi = await db.query<{ mrp: string; unit_price: string }>(`select mrp, unit_price from public.bill_items where bill_id = $1`, [o.rows[0].submit_bill]);
     expect(oi.rows[0]).toMatchObject({ mrp: "150.00", unit_price: "120.00" });
-    // Staff: balance carried (740), catalog price (100) and catalog MRP (120) used.
+    // Staff: balance carried (740); catalog MRP (100) is both the price and the rate.
     const sb = await db.query<{ previous_balance: string; balance_after: string }>(
       `select previous_balance, balance_after from public.bills where id = $1`, [s.rows[0].submit_bill]);
     expect(sb.rows[0]).toMatchObject({ previous_balance: "740.00", balance_after: "840.00" });
     const si = await db.query<{ mrp: string; unit_price: string }>(`select mrp, unit_price from public.bill_items where bill_id = $1`, [s.rows[0].submit_bill]);
-    expect(si.rows[0]).toMatchObject({ mrp: "120.00", unit_price: "100.00" });
+    expect(si.rows[0]).toMatchObject({ mrp: "100.00", unit_price: "100.00" });
   });
 });
 
@@ -570,5 +570,52 @@ describe("bill number + date (0010)", () => {
     expect((await row(c)).bill_no).toBe("5001");
     await expect(make({ bill_no: 5000 })).rejects.toThrow(/already used/);
     await db.exec("reset role");
+  });
+});
+
+describe("round off (0011)", () => {
+  it("adds the round off to the bill; staff limited to ±1 rupee", async () => {
+    await db.exec("reset role");
+    await as(OWNER);
+    await db.query(`update public.items set mrp = 100.23, qty = qty + 5 where id = 18`);
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    const r = await db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`,
+      [JSON.stringify({ payment_mode: "cash", round_off: -0.23, lines: [{ item_id: 18, qty: 1 }] })]);
+    await expect(db.query(`select public.submit_bill($1::jsonb)`,
+      [JSON.stringify({ payment_mode: "cash", round_off: -5, lines: [{ item_id: 18, qty: 1 }] })])).rejects.toThrow(/at most 1 rupee/);
+    await db.exec("reset role");
+    const b = await db.query<{ total: string; round_off: string; received: string; balance_after: string }>(
+      `select total, round_off, received, balance_after from public.bills where id = $1`, [r.rows[0].submit_bill]);
+    expect(b.rows[0]).toMatchObject({ total: "100.00", round_off: "-0.23", received: "100.00", balance_after: "0.00" });
+    await db.query(`update public.items set mrp = 100 where id = 18`);
+  });
+});
+
+describe("MRP only (0012)", () => {
+  it("customer / mechanic price columns are gone, backed up, and MRP is required", async () => {
+    await db.exec("reset role");
+    const cols = await db.query<{ column_name: string }>(
+      `select column_name from information_schema.columns where table_schema = 'public' and table_name = 'items'`);
+    const names = cols.rows.map((r) => r.column_name);
+    expect(names).not.toContain("customer_price");
+    expect(names).not.toContain("mechanic_price");
+    await expect(db.query(`insert into public.items (brand, brand_norm, description, description_norm) values ('X','x','Y','y')`))
+      .rejects.toThrow(/null value in column "mrp"/);
+    await as(OWNER);
+    await expect(db.query(`select public.owner_save_item('{"brand":"X","description":"No MRP"}'::jsonb)`)).rejects.toThrow(/MRP is required/);
+  });
+
+  it("bills charge MRP", async () => {
+    await db.exec("reset role");
+    await as(OWNER);
+    await db.query(`update public.items set mrp = 150, qty = qty + 1 where id = 18`);
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    const r = await db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`,
+      [JSON.stringify({ payment_mode: "cash", lines: [{ item_id: 18, qty: 1, unit_price: 1 }] })]);
+    await db.exec("reset role");
+    const li = await db.query<{ unit_price: string }>(`select unit_price from public.bill_items where bill_id = $1`, [r.rows[0].submit_bill]);
+    expect(Number(li.rows[0].unit_price)).toBe(150);
   });
 });

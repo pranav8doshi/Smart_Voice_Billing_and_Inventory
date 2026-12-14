@@ -1,9 +1,10 @@
 {
-  "name": "Shop Billing",
-  "short_name": "Billing",
+  "name": "Smart Voice Billing & Inventory",
+  "short_name": "Smart Billing",
+  "description": "Voice billing and inventory for a two-wheeler spare parts shop",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f8fafc",
   "theme_color": "#047857",
-  "icons": []
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

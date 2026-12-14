@@ -1,30 +1,19 @@
 "use client";
+import { Icon } from "@/components/Icon";
 import Link from "next/link";
 import { useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { loadAllItems } from "@/lib/inventory/ownerItems";
 import { rupees } from "@/lib/format";
 import {
   addTemplateRows, parseSheet, planStockAdd, planStockFileUpdate, plansToOps, stockFileRows,
-  type ItemRecord, type Plan, type RowError,
+  type Plan, type RowError,
 } from "@/lib/inventory/excel";
 
 type Mode = "update" | "add";
 type Preview = { mode: Mode; fileName: string; plans: Plan[]; errors: RowError[] };
 
-async function loadAllItems(): Promise<ItemRecord[]> {
-  const { data, error } = await supabaseBrowser().rpc("owner_items");
-  if (error) throw new Error(error.message);
-  const num = (v: unknown) => (v == null || v === "" ? null : Number(v));
-  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
-    id: Number(r.id), brand: String(r.brand), part_number: (r.part_number as string) ?? null,
-    vehicle_models: (r.vehicle_models as string[]) ?? [], description: String(r.description),
-    category: (r.category as string) ?? null, qty: Number(r.qty), min_qty: Number(r.min_qty),
-    customer_price: Number(r.customer_price), mrp: num(r.mrp), cost_price: num(r.cost_price),
-    discount_pct: num(r.discount_pct), mechanic_price: num(r.mechanic_price),
-    rack_location: (r.rack_location as string) ?? null, keywords: (r.keywords as string) ?? "", active: Boolean(r.active),
-  }));
-}
 
 async function download(rows: (string | number | null)[][], fileName: string) {
   const { default: writeXlsxFile } = await import("write-excel-file/browser");
@@ -92,12 +81,14 @@ function ExcelTools() {
   return (
     <div className="space-y-4 px-4 pb-6">
       <div className="flex items-center justify-between pt-5">
-        <h1 className="text-xl font-bold">Excel</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Excel</h1>
         <Link href="/inventory" className="text-sm text-slate-500 underline">Back to stock</Link>
       </div>
       {busy && <p className="rounded-xl bg-slate-100 p-3 text-sm">{busy}</p>}
       {err && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{err}</p>}
-      {done && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">✅ {done}</p>}
+      {done && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800"><Icon name="check" size={16} className="inline" /> {done}</p>}
+
+      <p className="hidden text-sm text-slate-500 lg:block">To edit stock directly in a table, open <Link href="/inventory" className="text-emerald-700 underline">Stock</Link>.</p>
 
       <section className="card space-y-3">
         <h2 className="font-semibold">1 · Edit your stock in Excel</h2>
@@ -115,7 +106,7 @@ function ExcelTools() {
         <h2 className="font-semibold">2 · Add stock from an Excel sheet</h2>
         <p className="text-sm text-slate-600">
           Each row&apos;s <b>Quantity is added</b> to current stock. Products are matched by ID, then part number, then brand + description.
-          Products not found are <b>added as new items</b> (they need Brand, Description and Customer Price).
+          Products not found are <b>added as new items</b> (they need Company, Part Name and MRP).
         </p>
         <button className="btn-secondary w-full" disabled={!!busy} onClick={() => download(addTemplateRows(), "add-stock-template.xlsx")}>
           ⬇️ Download template
@@ -220,7 +211,7 @@ function PreviewChanges({ preview, onCancel, onSaved }: { preview: Preview; onCa
               {creates.map((p) => p.op === "create" && (
                 <li key={p.rowNo} className="flex justify-between gap-2 py-2">
                   <span>{p.label}{p.fields.part_number ? <span className="text-xs text-slate-500"> · {p.fields.part_number}</span> : null}</span>
-                  <span className="shrink-0">qty {p.qty} · {rupees(p.fields.customer_price)}</span>
+                  <span className="shrink-0">qty {p.qty} · {rupees(p.fields.mrp)}</span>
                 </li>
               ))}
             </ul>
@@ -228,7 +219,7 @@ function PreviewChanges({ preview, onCancel, onSaved }: { preview: Preview; onCa
         )}
       </div>
 
-      <div className="fixed inset-x-0 bottom-14 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 lg:left-60 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
         <div className="mx-auto max-w-xl space-y-2">
           {plans.length > 0 && <input className="input !min-h-10" placeholder="Note (optional, e.g. supplier name)" value={note} onChange={(e) => setNote(e.target.value)} />}
           {err && <p className="text-sm text-red-700">{err}</p>}

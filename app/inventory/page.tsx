@@ -1,7 +1,10 @@
 "use client";
+import { Icon } from "@/components/Icon";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { StockGrid } from "@/components/StockGrid";
+import { useIsDesktop } from "@/lib/useIsDesktop";
 import { ItemForm } from "@/components/ItemForm";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { itemLabel, rupees } from "@/lib/format";
@@ -10,23 +13,44 @@ import { normalizeText } from "@/lib/text/normalize";
 type Filter = "all" | "low" | "out" | "retired";
 type Row = {
   id: number; brand: string; description: string; vehicle_models: string[]; part_number: string | null;
-  customer_price: number; qty: number; min_qty: number; search_text: string; active: boolean;
+  mrp: number; qty: number; min_qty: number; search_text: string; active: boolean;
 };
 
 async function fetchRows(): Promise<Row[]> {
   const { data } = await supabaseBrowser()
     .from("items")
-    .select("id, brand, description, vehicle_models, part_number, customer_price, qty, min_qty, search_text, active")
+    .select("id, brand, description, vehicle_models, part_number, mrp, qty, min_qty, search_text, active")
     .order("brand")
     .order("description")
     .limit(5000);
-  return (data ?? []).map((r) => ({ ...r, id: Number(r.id), customer_price: Number(r.customer_price) })) as Row[];
+  return (data ?? []).map((r) => ({ ...r, id: Number(r.id), mrp: Number(r.mrp) })) as Row[];
 }
 
 /** Everyone sees available quantities; only the owner can change stock or item details. */
 export default function InventoryPage() {
   const isOwner = useAuth().profile.role === "owner";
-  return <Inventory isOwner={isOwner} />;
+  const desktop = useIsDesktop();
+  return desktop ? <DesktopStock isOwner={isOwner} /> : <Inventory isOwner={isOwner} />;
+}
+
+/** Laptop: the whole stock as a spreadsheet (owner edits cells in place; staff read-only). */
+function DesktopStock({ isOwner }: { isOwner: boolean }) {
+  const link = "inline-flex h-9 items-center gap-2 rounded-lg shadow-sm border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50";
+  return (
+    <div className="space-y-3 px-6 pt-5 pb-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-4 text-2xl font-semibold tracking-tight text-slate-900">Stock</h1>
+        {isOwner && (
+          <>
+            <Link href="/inventory/purchase" className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800"><Icon name="inbox" size={18} /> Stock in from supplier bill</Link>
+            <Link href="/inventory/excel" className={link}><Icon name="table" size={18} /> Excel import / export</Link>
+            <Link href="/inventory/quantity" className={link}><Icon name="numbers" size={18} /> Edit quantities</Link>
+          </>
+        )}
+      </div>
+      <StockGrid editable={isOwner} />
+    </div>
+  );
 }
 
 function Inventory({ isOwner }: { isOwner: boolean }) {
@@ -73,18 +97,18 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
       <div className="space-y-3 px-4">
         {isOwner && (
           <div className="space-y-2">
-            <Link href="/inventory/purchase" className="btn-primary w-full">📥 Stock in from supplier bill</Link>
+            <Link href="/inventory/purchase" className="btn-primary w-full"><Icon name="inbox" size={18} /> Stock in from supplier bill</Link>
             <div className="grid grid-cols-2 gap-2">
-              <Link href="/inventory/quantity" className="btn-secondary !px-3 text-sm">🔢 Edit quantities</Link>
-              <Link href="/inventory/excel" className="btn-secondary !px-3 text-sm">📊 Excel import / export</Link>
+              <Link href="/inventory/quantity" className="btn-secondary !px-3 text-sm"><Icon name="numbers" size={18} /> Edit quantities</Link>
+              <Link href="/inventory/excel" className="btn-secondary !px-3 text-sm"><Icon name="table" size={18} /> Excel import / export</Link>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <Link href="/inventory/bulk" className="btn-secondary !px-3 text-sm">✏️ Edit stock information</Link>
+              <Link href="/inventory/bulk" className="btn-secondary !px-3 text-sm"><Icon name="edit" size={18} /> Edit stock information</Link>
               <button className="btn-secondary !px-3 text-sm" onClick={() => setAdding(true)}>＋ Add new item</button>
             </div>
           </div>
         )}
-        <input className="input" placeholder="Search brand, part, model…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" placeholder="Search company, part, model…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className={`grid gap-2 ${isOwner ? "grid-cols-4" : "grid-cols-3"}`}>
           {tabs.map(([f, label]) => (
             <button key={f} onClick={() => setFilter(f)}
@@ -99,24 +123,39 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
         {!rows ? (
           <p className="py-6 text-center text-slate-500">Loading…</p>
         ) : (
-          <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
-            {visible.slice(0, 300).map((r) => (
-              <li key={r.id}>
-                <button className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left disabled:cursor-default"
-                  disabled={!isOwner} onClick={() => isOwner && setEditing(r)}>
-                  <span className="min-w-0">
-                    <span className={`block truncate font-medium ${r.active ? "" : "text-slate-400 line-through"}`}>{itemLabel(r)}</span>
-                    <span className="text-xs text-slate-500">{r.part_number ?? ""} · {rupees(r.customer_price)}</span>
-                  </span>
-                  <span className={`shrink-0 rounded-lg px-2 py-1 text-sm font-bold ${r.qty <= 0 ? "bg-red-100 text-red-700" : r.qty < r.min_qty ? "bg-amber-100 text-amber-800" : "bg-slate-100"}`}>
-                    {r.qty}
-                  </span>
-                </button>
-              </li>
-            ))}
-            {visible.length === 0 && <li className="p-4 text-center text-sm text-slate-500">No items.</li>}
-            {visible.length > 300 && <li className="p-3 text-center text-sm text-slate-500">Showing 300 of {visible.length}, refine search</li>}
-          </ul>
+          <>
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="bg-slate-100 text-left text-xs text-slate-600">
+                <tr>
+                  <th className="px-3 py-2 font-semibold">Company</th>
+                  <th className="px-3 py-2 font-semibold">Part Number</th>
+                  <th className="px-3 py-2 font-semibold">Part Name</th>
+                  <th className="px-3 py-2 font-semibold">Bike Model</th>
+                  <th className="px-3 py-2 text-right font-semibold">MRP</th>
+                  <th className="px-3 py-2 text-right font-semibold">Stock</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.slice(0, 300).map((r) => (
+                  <tr key={r.id} className={`border-t border-slate-100 ${isOwner ? "cursor-pointer active:bg-emerald-50" : ""} ${r.active ? "" : "text-slate-400 line-through"}`}
+                    onClick={() => isOwner && setEditing(r)}>
+                    <td className="px-3 py-2.5 text-xs font-medium uppercase">{r.brand}</td>
+                    <td className="px-3 py-2.5 font-mono text-xs">{r.part_number ?? "—"}</td>
+                    <td className="px-3 py-2.5 uppercase">{r.description}</td>
+                    <td className="px-3 py-2.5 text-xs text-slate-500">{r.vehicle_models.filter((m) => m !== "ALL").join(", ") || "All"}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{rupees(r.mrp)}</td>
+                    <td className="px-3 py-2.5 text-right">
+                      <span className={r.qty <= 0 ? "badge-danger" : r.qty < r.min_qty ? "badge-warning" : "badge-neutral"}>{r.qty <= 0 ? "Out" : r.qty}</span>
+                    </td>
+                  </tr>
+                ))}
+                {visible.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-slate-500">No items.</td></tr>}
+              </tbody>
+            </table>
+            {visible.length > 300 && <p className="p-3 text-center text-sm text-slate-500">Showing 300 of {visible.length}, refine search</p>}
+          </div>
+          </>
         )}
       </div>
 
@@ -132,8 +171,8 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
 
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-30 flex items-end bg-black/40" onClick={onClose}>
-      <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 pb-8" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-30 flex items-end bg-black/40 lg:items-center lg:justify-center" onClick={onClose}>
+      <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white lg:max-w-2xl lg:rounded-3xl p-5 pb-8" onClick={(e) => e.stopPropagation()}>
         <h2 className="font-semibold">{title}</h2>
         {children}
       </div>

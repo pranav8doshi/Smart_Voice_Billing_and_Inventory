@@ -1,4 +1,5 @@
 "use client";
+import { Icon } from "@/components/Icon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { itemLabel, rupees } from "@/lib/format";
@@ -45,7 +46,7 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
     const missing = Array.from(new Set(ids)).filter((id) => !items.has(id));
     if (missing.length === 0) return;
     const { data } = await supabaseBrowser()
-      .from("items").select("id, brand, description, vehicle_models, part_number, customer_price, qty, min_qty").in("id", missing);
+      .from("items").select("id, brand, description, vehicle_models, part_number, mrp, qty, min_qty").in("id", missing);
     setItems((prev) => {
       const next = new Map(prev);
       (data ?? []).forEach((r) => next.set(Number(r.id), toItemInfo(r as ItemInfo)));
@@ -58,7 +59,7 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
     const ids = Array.from(new Set((scan?.lines ?? []).flatMap((l) => [...(l.item_id ? [l.item_id] : []), ...l.alternatives])));
     if (ids.length) {
       supabaseBrowser().from("items")
-        .select("id, brand, description, vehicle_models, part_number, customer_price, qty, min_qty").in("id", ids)
+        .select("id, brand, description, vehicle_models, part_number, mrp, qty, min_qty").in("id", ids)
         .then(({ data }) => setItems((prev) => {
           const next = new Map(prev);
           (data ?? []).forEach((r) => next.set(Number(r.id), toItemInfo(r as ItemInfo)));
@@ -187,7 +188,7 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
                       ) : null;
                     })}
                     <button className="rounded-lg border border-slate-300 px-2 py-1 text-xs" onClick={() => setPicker({ lineKey: l.key })}>
-                      🔍 {l.item_id ? "Change part" : "Find part"}
+                      <Icon name="search" size={14} className="inline" /> {l.item_id ? "Change part" : "Find part"}
                     </button>
                     {!l.item_id && (
                       <button className="rounded-lg border border-emerald-600 px-2 py-1 text-xs text-emerald-700" onClick={() => setCreating(l)}>
@@ -220,8 +221,8 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
       )}
 
       {creating && (
-        <div className="fixed inset-0 z-30 flex items-end bg-black/40" onClick={() => setCreating(null)}>
-          <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 pb-8" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-30 flex items-end bg-black/40 lg:items-center lg:justify-center" onClick={() => setCreating(null)}>
+          <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white lg:max-w-2xl lg:rounded-3xl p-5 pb-8" onClick={(e) => e.stopPropagation()}>
             <h2 className="font-semibold">New item from bill</h2>
             <p className="text-xs text-slate-500">“{creating.line_text}” · stock is added when you save the bill.</p>
             <ItemForm itemId={null} hideOpeningQty
@@ -249,7 +250,7 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
         </div>
       )}
 
-      <div className="fixed inset-x-0 bottom-14 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 lg:left-60 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
         <div className="mx-auto max-w-xl space-y-2">
           {mismatch && (
             <p className="text-xs text-amber-800">⚠ Items total {rupees(linesTotal)} ≠ bill total {rupees(billTotalNum)} (tax/discount, or a misread line?)</p>

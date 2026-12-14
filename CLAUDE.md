@@ -37,7 +37,8 @@ export const FULL_CATALOG_PROMPT_MAX_ITEMS = 1500; // above this, use shortlist 
 Never hard-code these values anywhere else.
 
 ## Business rules (do not break)
-- **Bill price = `customer_price`** (from CSV `c_price`). **Only the owner** may override the price on a bill line; the override is stored on `bill_items.unit_price`. For staff, `submit_bill` ignores any sent price and uses `customer_price` (0005).
+- **Bill price = `mrp`** (mandatory, `not null`, ≥ 0). Customer and mechanic prices were removed in 0012 (old values kept in `items_price_backup`, readable only from the Supabase dashboard). **Only the owner** may override the price or give a per-line discount; the override is stored on `bill_items.unit_price`. For staff, `submit_bill` ignores any sent price and uses `mrp`.
+- UI says **Company** (not Brand) for `items.brand`. Column order everywhere: Company, Part Number, Part Name, Bike Model, …
 - **Only the owner** edits prices or stock (stock in, counted qty, bulk edit), edits item details (`owner_save_item`, every column; add new item; retire with `active=false`), sees the Dashboard and Settings, and manages staff (add, rename, reset password, disable/enable via `/api/users`).
 - **Staff** record and make bills, and **see available quantities** (Stock tab is view-only for them), but can't change any stock, price or item detail. Their bills reduce stock through sales.
 - Staff profiles are written by `/api/users` itself: Supabase sets `app_metadata` after the auth insert, so the signup trigger can't see `shop_role`. Disabled staff (`profiles.disabled`) fail `is_member()` and `requireCaller`.
@@ -46,11 +47,11 @@ Never hard-code these values anywhere else.
 - **The AI can only propose `item_id`s that exist.** Validate them on the server and drop or flag unknown IDs.
 - Store the **AI proposal** (`recording_sessions.ai_items`) and the **final bill** separately. Never overwrite the AI output; it is the training signal.
 - **Roles:** `staff` can record, review and bill, and can view stock qty. `owner` can do everything, including cost price, margins, stock edits, alias review, reports and users. Enforce this with Supabase RLS, not only in the UI.
-- Hide `cost_price` and `mechanic_price` from staff responses.
+- Hide `cost_price` from staff responses.
 - UI language is English. Voice input can be Hindi, Marathi or English.
 
 ## Data model (summary; full SQL in `supabase/migrations/`)
-- `items`: id, brand, brand_norm, part_number, vehicle_models text[], description, description_norm, category, keywords (incl. Hindi/Marathi/Devanagari terms), mrp, discount_pct, cost_price, customer_price, mechanic_price, qty, min_qty, rack_location, active, timestamps
+- `items`: id, brand, brand_norm, part_number, vehicle_models text[], description, description_norm, category, keywords (incl. Hindi/Marathi/Devanagari terms), mrp (required), discount_pct, cost_price, qty, min_qty, rack_location, active, timestamps
 - `item_aliases`: phrase_key (order-insensitive normalized), phrase, item_id, confirmations, approved_by_owner, rejected, last_used_at
 - `recording_sessions`: id, staff_id, audio_path, duration_s, transcript, ai_items jsonb, model_used, status (`uploaded|processing|review|submitted|failed|discarded`), error, latency_ms, created_at, audio_expires_at
 - `bills`: id (= bill number), session_id, staff_id, customer_name, customer_phone, payment_mode (`cash|upi|credit`), total, created_at
@@ -100,7 +101,10 @@ npx next typegen                    # regenerate RouteContext/LayoutProps types 
 | `app/api/cron/cleanup` | daily audio deletion |
 | `app/api/users` | owner creates staff logins |
 | `components/Recorder.tsx` | MediaRecorder, level meter, auto-stop, upload |
-| `components/BillEditor.tsx` | review screen + manual bill (checkboxes, qty, price, swap, add, submit) |
+| `components/BillEditor.tsx` | bill / voice-review screen: picks the phone view or the laptop view (`lib/useIsDesktop.ts`, ≥1024px) |
+| `components/bill/useBillEditor.ts` | all billing state + logic shared by both views (balance, bill no, pricing helpers, submit) — change behaviour here, not in a view |
+| `components/bill/DesktopBillView.tsx` | laptop estimate screen: header fields, keyboard item grid (Code/Item/Company/Stock/Qty/Rate/Disc/Net/Amount), F2 / Enter / F10 / Ctrl+S / Ctrl+Del |
+| `components/Nav.tsx` | bottom bar on phones, left sidebar on laptops (`lg:`) |
 | `supabase/migrations/0001_init.sql` | schema, RLS, `search_items`, `submit_bill`, `change_stock`, `dashboard`, `ai_accuracy` |
 | `supabase/migrations/0003_bulk_stock.sql` | `bulk_update_stock()`: owner bulk set/add qty, min qty, price (atomic, logged) |
 | `app/inventory/bulk` + `lib/inventory/bulk.ts` | in-app bulk stock editor (no Excel) |
@@ -117,8 +121,8 @@ npx next typegen                    # regenerate RouteContext/LayoutProps types 
 - Keys: `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (browser) and `SUPABASE_SECRET_KEY` (server only, never `NEXT_PUBLIC_`). Legacy anon/service_role names are still read as a fallback; Supabase retires them in early 2027.
 - Every table and function the app uses is **granted explicitly** (0002). Supabase no longer exposes new `public` tables by default, so any new table or RPC needs its own `grant` plus RLS.
 - Use the `supabase` and `supabase-postgres-best-practices` skills (in `.agents/skills`) for any DB change.
-- **Owners (one or more co-owners).** The first owner is created once in the Supabase dashboard (Authentication → Add user); the first auth user becomes owner. Owners promote staff to owner or demote owners via Settings → `/api/users/role`, which re-checks the caller's password and logs to `role_changes`. The trigger `guard_last_owner` (0007) makes it impossible to demote, disable or delete the last active owner. Emergency access: `RECOVERY.md` / `npm run recover:owner`. **Only the owner adds users**, always as staff, via Settings → `/api/users`, which sets `app_metadata.shop_role=staff`. Any other account gets no profile and no access. The app has no sign-up screen (log in only), and nobody can change roles from the app (0004). Keep "Allow new users to sign up" off in Supabase.
-- Staff can't read `cost_price` or `mechanic_price`: column grants on `items`. The owner reads them through the `owner_items()` / `dashboard()` RPCs.
+- **Owners (one or more co-owners).** The first owner is created once in the Supabase dashboard (Authentication → Add user); the first auth user becomes owner. Owners promote staff to owner or demote owners via Manage Team → `/api/users/role`, which re-checks the caller's password and logs to `role_changes`. The trigger `guard_last_owner` (0007) makes it impossible to demote, disable or delete the last active owner. Emergency access: `RECOVERY.md` / `npm run recover:owner`. **Only the owner adds users**, always as staff, via Manage Team → `/api/users`, which sets `app_metadata.shop_role=staff`. Any other account gets no profile and no access. The app has no sign-up screen (log in only), and nobody can change roles from the app (0004). Keep "Allow new users to sign up" off in Supabase.
+- Staff can't read `cost_price`: column grants on `items`. The owner reads them through the `owner_items()` / `dashboard()` RPCs.
 - All stock changes go through `submit_bill` / `change_stock` / `bulk_update_stock` (security definer, role-checked).
 - Each new migration file in `supabase/migrations/` must also be run in the Supabase SQL Editor (in order). `scripts/sql.test.ts` runs all of them.
 

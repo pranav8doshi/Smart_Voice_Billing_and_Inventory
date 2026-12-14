@@ -8,7 +8,7 @@ export type CatalogInfo = {
   brand: string;
   description: string;
   vehicle_models: string[];
-  customer_price: number;
+  mrp: number;
   qty: number;
 };
 

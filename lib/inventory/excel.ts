@@ -4,8 +4,8 @@ import { normalizeText } from "@/lib/text/normalize";
 
 export type ItemRecord = {
   id: number; brand: string; part_number: string | null; vehicle_models: string[]; description: string;
-  category: string | null; qty: number; min_qty: number; customer_price: number; mrp: number | null;
-  cost_price: number | null; discount_pct: number | null; mechanic_price: number | null;
+  category: string | null; qty: number; min_qty: number; mrp: number;
+  cost_price: number | null; discount_pct: number | null;
   rack_location: string | null; keywords: string; active: boolean;
 };
 
@@ -15,18 +15,16 @@ type Kind = "text" | "number" | "int" | "models" | "bool";
 /** Columns of the downloaded stock file (also accepted on upload). Order = column order in Excel. */
 export const STOCK_COLUMNS: { key: keyof ItemRecord; title: string; kind: Kind; aliases: string[] }[] = [
   { key: "id", title: "ID", kind: "int", aliases: ["id", "itemid", "item id"] },
-  { key: "brand", title: "Brand", kind: "text", aliases: ["brand", "company", "companyname", "make"] },
+  { key: "brand", title: "Company", kind: "text", aliases: ["brand", "company", "companyname", "make"] },
   { key: "part_number", title: "Part Number", kind: "text", aliases: ["partnumber", "partno", "part", "code", "partcode"] },
+  { key: "description", title: "Part Name", kind: "text", aliases: ["partname", "description", "item", "itemname", "name", "product"] },
   { key: "vehicle_models", title: "Bike Models", kind: "models", aliases: ["bikemodels", "bikemodel", "model", "models", "carmodel", "vehicle", "vehiclemodels"] },
-  { key: "description", title: "Description", kind: "text", aliases: ["description", "item", "itemname", "name", "product", "partname"] },
   { key: "category", title: "Category", kind: "text", aliases: ["category", "type"] },
   { key: "qty", title: "Quantity", kind: "int", aliases: ["quantity", "qty", "stock", "pcs", "nos"] },
   { key: "min_qty", title: "Min Qty", kind: "int", aliases: ["minqty", "minimumqty", "reorder", "reorderlevel", "minstock"] },
-  { key: "customer_price", title: "Customer Price", kind: "number", aliases: ["customerprice", "sellingprice", "price", "cprice", "saleprice", "rate"] },
-  { key: "mrp", title: "MRP", kind: "number", aliases: ["mrp"] },
+  { key: "mrp", title: "MRP", kind: "number", aliases: ["mrp", "maximumretailprice", "price", "sellingprice", "saleprice", "rate"] },
   { key: "cost_price", title: "Cost Price", kind: "number", aliases: ["costprice", "cost", "buyingprice", "purchaseprice", "finalprice", "purchaserate"] },
   { key: "discount_pct", title: "Discount %", kind: "number", aliases: ["discount", "discountpct", "disc"] },
-  { key: "mechanic_price", title: "Mechanic Price", kind: "number", aliases: ["mechanicprice", "mprice", "marketprice"] },
   { key: "rack_location", title: "Rack", kind: "text", aliases: ["rack", "racklocation", "shelf", "location"] },
   { key: "keywords", title: "Other Names", kind: "text", aliases: ["othernames", "keywords", "aliases"] },
   { key: "active", title: "Active (Yes/No)", kind: "bool", aliases: ["active", "activeyesno", "status"] },
@@ -34,7 +32,7 @@ export const STOCK_COLUMNS: { key: keyof ItemRecord; title: string; kind: Kind; 
 
 /** Columns for the "add stock" template (a subset; ID optional). */
 export const ADD_TEMPLATE_KEYS: (keyof ItemRecord)[] =
-  ["id", "brand", "part_number", "vehicle_models", "description", "qty", "cost_price", "customer_price", "mrp"];
+  ["id", "brand", "part_number", "description", "vehicle_models", "qty", "mrp", "cost_price"];
 
 export type SheetRow = Partial<Omit<ItemRecord, "vehicle_models">> & { vehicle_models?: string[]; rowNo: number };
 export type RowError = { rowNo: number; message: string };
@@ -73,7 +71,7 @@ export function parseSheet(rows: unknown[][]): { records: SheetRow[]; errors: Ro
   const errors: RowError[] = [];
   const headerIdx = rows.findIndex((r) =>
     r.some((c) => STOCK_COLUMNS.some((col) => col.aliases.map(squash).includes(squash(cellText(c))) || squash(col.title) === squash(cellText(c)))));
-  if (headerIdx < 0) return { records: [], errors: [{ rowNo: 1, message: "No header row found (need columns like Brand, Description, Quantity)" }], columns: [] };
+  if (headerIdx < 0) return { records: [], errors: [{ rowNo: 1, message: "No header row found (need columns like Company, Part Name, Quantity)" }], columns: [] };
 
   const colMap = new Map<number, (typeof STOCK_COLUMNS)[number]>();
   rows[headerIdx].forEach((c, i) => {
@@ -110,8 +108,8 @@ export type Plan =
   | { op: "update"; rowNo: number; id: number; label: string; changes: FieldChange[]; qty?: { from: number; to: number } }
   | { op: "add"; rowNo: number; id: number; label: string; addQty: number; fromQty: number; changes: FieldChange[] };
 
-const EDITABLE: FieldKey[] = ["brand", "part_number", "vehicle_models", "description", "category", "min_qty", "customer_price",
-  "mrp", "cost_price", "discount_pct", "mechanic_price", "rack_location", "keywords", "active"];
+const EDITABLE: FieldKey[] = ["brand", "part_number", "vehicle_models", "description", "category", "min_qty",
+  "mrp", "cost_price", "discount_pct", "rack_location", "keywords", "active"];
 const titleOf = (k: string) => STOCK_COLUMNS.find((c) => c.key === k)?.title ?? k;
 const labelOf = (i: { brand: string; description: string }) => `${i.brand} ${i.description}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
@@ -132,8 +130,8 @@ function diffFields(rec: SheetRow, cur: ItemRecord, keys: FieldKey[]): FieldChan
 }
 
 function newItemFields(rec: SheetRow): { fields?: Partial<ItemRecord>; error?: string } {
-  if (!rec.brand || !rec.description) return { error: "New item needs Brand and Description" };
-  if (rec.customer_price == null) return { error: `New item "${rec.description}" needs a Customer Price` };
+  if (!rec.brand || !rec.description) return { error: "New item needs Company and Part Name" };
+  if (rec.mrp == null) return { error: `New item "${rec.description}" needs an MRP` };
   const fields: Partial<ItemRecord> = {};
   for (const k of EDITABLE) if ((rec as Record<string, unknown>)[k] !== undefined) (fields as Record<string, unknown>)[k] = (rec as Record<string, unknown>)[k];
   return { fields };
@@ -184,7 +182,7 @@ export function planStockAdd(records: SheetRow[], current: ItemRecord[], opts: {
   const plans: Plan[] = [];
   const errors: RowError[] = [];
   const addById = new Map<number, Extract<Plan, { op: "add" }>>();
-  const priceKeys: FieldKey[] = ["customer_price", "cost_price", "mrp"];
+  const priceKeys: FieldKey[] = ["mrp", "cost_price"];
 
   for (const rec of records) {
     if (rec.qty == null || rec.qty <= 0) { errors.push({ rowNo: rec.rowNo, message: "Quantity must be more than 0" }); continue; }
@@ -254,6 +252,6 @@ export function addTemplateRows(): (string | number | null)[][] {
   const cols = ADD_TEMPLATE_KEYS.map((k) => STOCK_COLUMNS.find((c) => c.key === k)!);
   return [
     cols.map((c) => c.title),
-    ["", "Hero", "6301", "ALL", "Front And Rear Wheel Bearing", 10, 84, 105, 105].slice(0, cols.length),
+    ["", "Hero", "6301", "Front And Rear Wheel Bearing", "ALL", 10, 105, 84],
   ];
 }
