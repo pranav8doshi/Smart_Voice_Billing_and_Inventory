@@ -124,36 +124,37 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
           <p className="py-6 text-center text-slate-500">Loading…</p>
         ) : (
           <>
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead className="bg-slate-100 text-left text-xs text-slate-600">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Company</th>
-                  <th className="px-3 py-2 font-semibold">Part Number</th>
-                  <th className="px-3 py-2 font-semibold">Part Name</th>
-                  <th className="px-3 py-2 font-semibold">Bike Model</th>
-                  <th className="px-3 py-2 text-right font-semibold">MRP</th>
-                  <th className="px-3 py-2 text-right font-semibold">Stock</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.slice(0, 300).map((r) => (
-                  <tr key={r.id} className={`border-t border-slate-100 ${isOwner ? "cursor-pointer active:bg-emerald-50" : ""} ${r.active ? "" : "text-slate-400 line-through"}`}
-                    onClick={() => isOwner && setEditing(r)}>
-                    <td className="px-3 py-2.5 text-xs font-medium uppercase">{r.brand}</td>
-                    <td className="px-3 py-2.5 font-mono text-xs">{r.part_number ?? "—"}</td>
-                    <td className="px-3 py-2.5 uppercase">{r.description}</td>
-                    <td className="px-3 py-2.5 text-xs text-slate-500">{r.vehicle_models.filter((m) => m !== "ALL").join(", ") || "All"}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{rupees(r.mrp)}</td>
-                    <td className="px-3 py-2.5 text-right">
-                      <span className={r.qty <= 0 ? "badge-danger" : r.qty < r.min_qty ? "badge-warning" : "badge-neutral"}>{r.qty <= 0 ? "Out" : r.qty}</span>
-                    </td>
-                  </tr>
-                ))}
-                {visible.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-slate-500">No items.</td></tr>}
-              </tbody>
-            </table>
-            {visible.length > 300 && <p className="p-3 text-center text-sm text-slate-500">Showing 300 of {visible.length}, refine search</p>}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600">
+              <span className="min-w-0 flex-1">Item</span>
+              <span className="w-20 shrink-0 text-right">MRP</span>
+              <span className="w-14 shrink-0 text-right">Stock</span>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {visible.slice(0, 300).map((r) => {
+                const models = r.vehicle_models.filter((m) => m !== "ALL").join(", ");
+                const sub = [r.part_number, models].filter(Boolean).join(" · ");
+                return (
+                  <li key={r.id}>
+                    <button type="button" disabled={!isOwner} onClick={() => setEditing(r)}
+                      className={`flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left disabled:cursor-default ${isOwner ? "active:bg-emerald-50" : ""} ${r.active ? "" : "opacity-50"}`}>
+                      <div className="min-w-0 flex-1">
+                        <p className={`line-clamp-2 text-sm leading-snug ${r.active ? "" : "line-through"}`}>
+                          <span className="font-semibold">{r.brand}</span> {r.description}
+                        </p>
+                        {sub && <p className="truncate text-xs text-slate-500">{sub}</p>}
+                      </div>
+                      <span className="w-20 shrink-0 text-right text-sm font-medium tabular-nums">{rupees(r.mrp)}</span>
+                      <span className="flex w-14 shrink-0 justify-end">
+                        <span className={r.qty <= 0 ? "badge-danger" : r.qty < r.min_qty ? "badge-warning" : "badge-neutral"}>{r.qty <= 0 ? "Out" : r.qty}</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+              {visible.length === 0 && <li className="p-4 text-center text-sm text-slate-500">No items.</li>}
+            </ul>
+            {visible.length > 300 && <p className="border-t border-slate-100 p-3 text-center text-sm text-slate-500">Showing 300 of {visible.length}, refine search</p>}
           </div>
           </>
         )}
