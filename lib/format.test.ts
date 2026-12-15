@@ -10,3 +10,12 @@ describe("rupeesInWords", () => {
     expect(rupeesInWords(0)).toBe("Rupees Zero Only");
   });
 });
+
+it("shows the distinguishing code and price on voice alternatives", async () => {
+  const { voiceOptionLabel } = await import("./format");
+  const text = voiceOptionLabel({ brand: "Honda", description: "Handle Rubber", vehicle_models: ["Unicorn"],
+    part_number: "53133", mrp: 20 });
+  expect(text).toContain("Unicorn");
+  expect(text).toContain("53133");
+  expect(text).toContain("20");
+});

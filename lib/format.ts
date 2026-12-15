@@ -44,3 +44,8 @@ export function itemLabel(i: { brand: string; description: string; vehicle_model
   const models = i.vehicle_models?.filter((m) => m !== "ALL").join("/");
   return `${i.brand} ${i.description}${models ? ` · ${models}` : ""}`;
 }
+
+/** Some stock rows differ only by supplier part number or MRP. */
+export function voiceOptionLabel(item: Parameters<typeof itemLabel>[0] & { part_number: string | null; mrp: number }) {
+  return [itemLabel(item), item.part_number, rupees(item.mrp)].filter(Boolean).join(" \u00b7 ");
+}

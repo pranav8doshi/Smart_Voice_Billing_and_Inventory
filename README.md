@@ -45,6 +45,20 @@ Next.js 16 (App Router, TypeScript) · Tailwind v4 · Supabase (Postgres, Auth, 
 
 Try the AI on a recording without the database: `npm run try:audio -- my-recording.webm`.
 
+### Checking voice accuracy without extra API calls
+
+Before stopping, say "Final", then the part brand, bike model and variant, part name, side and quantity. Give the part number for look-alikes. Keep names and mobile numbers out of recordings. Review unchecked suggestions and select the correct part before saving. Search manually if there is no compatible row.
+
+For a practical accuracy check, use 20 typical orders with known correct part numbers. Count how many first suggestions match the exact part number, how many ordered parts are missing and how many wrong items are preselected. Compare the same orders after changes. Use the transcript on the review screen to distinguish misheard speech from a catalog mismatch.
+
+Run the local matching tests with `npm test -- lib/matching`. They use fixtures and do not contact an AI provider. Normal voice billing still needs a configured provider with available quota. Use free-tier projects only to avoid API charges. Leave `GROQ_STT_LANGUAGE` unset for mixed-language speech. For a mostly Hindi or Marathi counter, compare `hi` or `mr` with automatic detection on the Groq fallback.
+
+### Input checks
+
+Apply `supabase/migrations/20261215162116_validate_customer_details.sql` after the search migration. This checks new bills, customer writes and catalog prices without modifying historical records. Update older profiles with a valid mobile in Customers before billing them. Customer profiles and credit bills need a 10-digit mobile. Cash and UPI sales can remain anonymous when all customer fields are empty.
+
+New or reset passwords in Manage Team and the recovery script need at least nine characters, including one uppercase letter and one special character, within 72 UTF-8 bytes. Existing logins still work. Configure the Supabase Auth project password policy separately for credentials changed outside this app.
+
 ### Search performance
 
 Apply `supabase/migrations/20261215161450_search_indexes.sql` after 0014 for partial mobile numbers, addresses and past bills. Schedule index creation outside busy hours because it can block writes. The UI changes also work before the migration. Each search box keeps up to 16 results in memory for five seconds. Selecting a customer refreshes their balance from the database.

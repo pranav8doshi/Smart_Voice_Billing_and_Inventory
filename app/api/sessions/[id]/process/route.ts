@@ -68,7 +68,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/sessions/[id]/p
       const catalog = new Map<number, CatalogInfo>(
         (items ?? []).map((i) => [Number(i.id), {
           id: Number(i.id), brand: i.brand, description: i.description, vehicle_models: i.vehicle_models,
-          mrp: Number(i.mrp), qty: i.qty,
+          part_number: i.part_number, mrp: Number(i.mrp), qty: i.qty,
         }]),
       );
       const aliases: AliasRow[] = (aliasRows ?? []).map((a) => ({ ...a, item_id: Number(a.item_id) }));

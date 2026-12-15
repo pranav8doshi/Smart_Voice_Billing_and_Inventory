@@ -143,7 +143,7 @@ function QuantityEditor() {
                     aria-label={`Quantity for ${r.brand} ${r.description}`}
                     placeholder={String(r.qty)}
                     value={newQty.get(r.id) ?? ""}
-                    onChange={(e) => setQty(r.id, e.target.value.replace(/\D/g, ""))}
+                    onChange={(e) => setQty(r.id, e.target.value)}
                   />
                   <button className="stepper !h-11 !w-11 shrink-0" aria-label="More" onClick={() => step(r, 1)}>+</button>
                 </li>

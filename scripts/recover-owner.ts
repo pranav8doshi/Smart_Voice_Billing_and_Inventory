@@ -3,8 +3,10 @@
 //
 // Usage:
 //   npm run recover:owner -- someone@example.com                      # existing account → owner
-//   npm run recover:owner -- someone@example.com --password=NewPass1  # also set a new password
+//   npm run recover:owner -- someone@example.com --password=ExampleOnly!  # also set a new password
 //   (if the email has no account yet, --password is required and the account is created)
+import { z } from "zod";
+import { passwordError } from "../lib/validation";
 import { config } from "dotenv";
 import { createClient, type User } from "@supabase/supabase-js";
 
@@ -13,8 +15,9 @@ config({ path: [".env.local", ".env"], quiet: true });
 async function main() {
   const email = process.argv.slice(2).find((a) => !a.startsWith("--"))?.trim().toLowerCase();
   const password = process.argv.find((a) => a.startsWith("--password="))?.slice("--password=".length);
-  if (!email || !email.includes("@")) throw new Error("Usage: npm run recover:owner -- email@example.com [--password=NewPass1]");
-  if (password !== undefined && password.length < 6) throw new Error("Password must be at least 6 characters");
+  if (!email || !z.email().safeParse(email).success || email.length > 254) throw new Error("Usage: npm run recover:owner -- email@example.com [--password=ExampleOnly!]");
+  const issue = password === undefined ? null : passwordError(password);
+  if (issue) throw new Error(issue);
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;

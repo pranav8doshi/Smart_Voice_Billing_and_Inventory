@@ -1,6 +1,7 @@
 "use client";
+import { needsMobile } from "@/lib/validation";
 import { Icon } from "@/components/Icon";
-import { itemLabel, rupees, stockLabel } from "@/lib/format";
+import { itemLabel, rupees, stockLabel, voiceOptionLabel } from "@/lib/format";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { ItemSearch, type ItemInfo } from "./ItemSearch";
 import { DesktopBillView } from "./bill/DesktopBillView";
@@ -73,7 +74,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
                   <div className={`flex gap-3 ${l.checked ? "" : "opacity-70"}`}>
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">
-                        {item ? itemLabel(item) : l.english_name || l.heard_text || "Unknown part"}
+                        {item ? (l.heard_text ? voiceOptionLabel(item) : itemLabel(item)) : l.english_name || l.heard_text || "Unknown part"}
                         {l.from_alias && <span className="ml-2 rounded bg-emerald-100 px-1.5 text-xs text-emerald-800">learned</span>}
                       </p>
                       {l.heard_text && <p className="truncate text-xs text-slate-500">heard: “{l.heard_text}”</p>}
@@ -103,7 +104,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
                           return alt ? (
                             <button key={a} className="rounded-lg border border-slate-300 px-2 py-1 text-xs active:bg-slate-100"
                               onClick={() => chooseAlternative(l, a)}>
-                              ↔ {itemLabel(alt)}
+                              ↔ {voiceOptionLabel(alt)}
                             </button>
                           ) : null;
                         })}
@@ -136,7 +137,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
               <label className="block text-sm">Bill No
                 <input className="input mt-1" inputMode="numeric" value={billNo ?? ""}
                   placeholder={suggestedBillNo}
-                  onChange={(e) => setBillNo(e.target.value.replace(/\D/g, ""))} />
+                  onChange={(e) => setBillNo(e.target.value)} />
               </label>
               <label className="block text-sm">Date
                 <input className="input mt-1" type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} />
@@ -155,7 +156,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
               value={customerName}
               selectedCustomerId={customerId}
               disabled={processing || submitted}
-              placeholder={`Search name or phone${payment === "credit" ? " (required)" : " (optional)"}`}
+              placeholder="Search name or phone"
               onChangeName={onCustomerNameChange}
               onSelectCustomer={selectCustomer}
               onClearCustomer={clearCustomer}
@@ -166,7 +167,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
               value={customerPhone}
               selectedCustomerId={customerId}
               disabled={processing || submitted}
-              placeholder="Phone — search by number (optional)"
+              placeholder={needsMobile(payment, customerName, customerAddress) ? "10-digit mobile required" : "Search mobile (optional)"}
               onChangeName={onCustomerPhoneChange}
               onSelectCustomer={selectCustomer}
             />
@@ -186,14 +187,14 @@ function MobileBillView({ bill }: { bill: BillState }) {
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">Pkg.&amp;Fwd. ₹
                   <input className="input mt-1 !min-h-10" inputMode="decimal" value={pkgFwd} placeholder="0"
-                    onChange={(e) => setPkgFwd(e.target.value.replace(/[^\d.]/g, ""))} />
+                    onChange={(e) => setPkgFwd(e.target.value)} />
                 </label>
               </div>
             ) : null}
             <label className="flex items-center justify-between gap-3">
               <span>Round off ₹ <span className="text-xs text-slate-500">(e.g. -0.23)</span></span>
               <input className="input !min-h-10 w-32 text-right" inputMode="decimal" value={roundOff} placeholder="0.00"
-                onChange={(e) => setRoundOff(e.target.value.replace(/[^\d.-]/g, ""))} />
+                onChange={(e) => setRoundOff(e.target.value)} />
             </label>
             <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold"><span>This bill</span><span>{rupees(grand)}</span></div>
             {isOwner ? (
@@ -207,7 +208,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
                 </span>
                 <input className="input !min-h-10 w-32 text-right" inputMode="decimal" placeholder="0"
                   value={prevOverride ?? (prevBalance ? String(prevBalance) : "")}
-                  onChange={(e) => setPrevOverride(e.target.value.replace(/[^\d.-]/g, ""))} />
+                  onChange={(e) => setPrevOverride(e.target.value)} />
               </label>
             ) : (prevBalance ?? 0) !== 0 && (
               <div className="flex justify-between"><span>Previous balance</span><span>{rupees(prevBalance ?? 0)}</span></div>
@@ -266,7 +267,7 @@ function LinePricing({ line, item, isOwner, onChange }: {
       <div className="grid grid-cols-3 gap-2">
         <label className={label}>Rate ₹
           {isOwner ? (
-            <input className={box} inputMode="decimal" aria-label="Rate" value={rate}
+            <input className={box} inputMode="decimal" aria-label="Rate" value={line.rateText ?? rate}
               onChange={(e) => onChange(patchRate(line, item, e.target.value))} />
           ) : <span className="py-2 text-sm text-slate-900">{rupees(rate)}</span>}
         </label>
@@ -278,7 +279,7 @@ function LinePricing({ line, item, isOwner, onChange }: {
         </label>
         <label className={label}>Price ₹
           {isOwner ? (
-            <input className={box} inputMode="decimal" aria-label="Price" value={price}
+            <input className={box} inputMode="decimal" aria-label="Price" value={line.priceText ?? price}
               onChange={(e) => onChange(patchPrice(e.target.value))} />
           ) : <span className="py-2 text-sm text-slate-900">{rupees(price)}</span>}
         </label>

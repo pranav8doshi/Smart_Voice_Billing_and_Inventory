@@ -1,4 +1,5 @@
 "use client";
+import { MOBILE_HINT, mobileNumber, validAmount } from "@/lib/validation";
 import { useState } from "react";
 import { useCustomers } from "@/lib/useSearch";
 import { Icon } from "@/components/Icon";
@@ -23,13 +24,6 @@ type FormState = {
 };
 
 const EMPTY_FORM: FormState = { id: null, name: "", phone: "", address: "", balance: "0" };
-
-function makeCustomerKey(name: string, phone: string): string | null {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length >= 6) return `p:${digits.slice(-10)}`;
-  const clean = name.trim().toLowerCase().replace(/\s+/g, " ");
-  return clean ? `n:${clean}` : null;
-}
 
 export default function CustomersPage() {
   const [revision, setRevision] = useState(0);
@@ -62,21 +56,22 @@ export default function CustomersPage() {
     e.preventDefault();
     if (!form || busy) return;
     const name = form.name.trim();
-    const phone = form.phone.trim();
+    const phone = mobileNumber(form.phone);
     const address = form.address.trim();
     const bal = Number(form.balance || 0);
 
     if (!name) return setError("Customer name is required.");
-    if (Number.isNaN(bal)) return setError("Previous balance must be a valid number.");
+    if (!phone) return setError(MOBILE_HINT);
+    if (form.balance && !validAmount(form.balance, true)) return setError("Previous balance must be a valid number.");
 
     setBusy(true);
     setError(null);
 
     const payload = {
       name,
-      phone: phone || null,
+      phone,
       address: address || null,
-      customer_key: makeCustomerKey(name, phone),
+      customer_key: "p:" + phone,
       balance: Math.round(bal * 100) / 100,
       updated_at: new Date().toISOString(),
     };
@@ -263,11 +258,11 @@ export default function CustomersPage() {
             </label>
 
             <label className="block text-sm font-medium text-slate-700">
-              Mobile Number
+              Mobile Number <span className="text-red-600">*</span>
               <input
                 className="input mt-1"
-                inputMode="tel"
-                placeholder="e.g. 9876543210"
+                type="tel" required autoComplete="tel" inputMode="tel"
+                placeholder="10 digits, e.g. 9876543210"
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
               />
@@ -290,7 +285,7 @@ export default function CustomersPage() {
                 inputMode="decimal"
                 placeholder="0"
                 value={form.balance}
-                onChange={(e) => setForm({ ...form, balance: e.target.value.replace(/[^\d.-]/g, "") })}
+                onChange={(e) => setForm({ ...form, balance: e.target.value })}
               />
             </label>
 

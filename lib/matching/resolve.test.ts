@@ -73,10 +73,100 @@ describe("resolveMentions", () => {
     expect(r[0].alternatives).toContain(31);
   });
 
-  it("merges a repeated item and keeps the larger qty", () => {
+  it("uses the ordered quantity after a price inquiry", () => {
     const r = resolveMentions(
       [m({ item_id: 18, status: "price_only" }), m({ item_id: 18, qty: 2 })], catalog, []);
     expect(r).toHaveLength(1);
     expect(r[0]).toMatchObject({ qty: 2, group: "sure" });
   });
+});
+
+describe("cross-checking voice matches", () => {
+  const parts = new Map(catalog);
+  parts.set(64, { ...catalog.get(22)!, id: 64, brand: "Honda", description: "Wind Screen", vehicle_models: ["Shine BS6"] });
+  parts.set(65, { ...parts.get(64)!, id: 65, vehicle_models: ["CB Shine"] });
+  parts.set(66, { ...parts.get(64)!, id: 66, description: "Visor Screen" });
+  const request = m({ heard_text: "Honda Shine BS6 windscreen", brand: "Honda", vehicle_model: "Shine BS6",
+    english_name: "wind screen", item_id: 65 });
+
+  it("corrects a conflicting variant and requires confirmation", () => {
+    const [line] = resolveMentions([request], parts, []);
+    expect(line).toMatchObject({ item_id: 64, checked: false, group: "check" });
+    expect(line.alternatives).toContain(65);
+  });
+  it("does not let a learned alias overrule an explicit brand", () => {
+    const aliases = [{ phrase_key: "petrol pipe", item_id: 26, confirmations: 30, approved_by_owner: false, rejected: false }];
+    const [line] = resolveMentions([m({ heard_text: "petrol pipe", brand: "Hero", english_name: "petrol pipe", item_id: 22 })], parts, aliases);
+    expect(line.item_id).toBe(22);
+  });
+  it("recovers a missed match without silently billing it", () => {
+    const [line] = resolveMentions([{ ...request, item_id: 0, alternatives: [66] }], parts, []);
+    expect(line).toMatchObject({ item_id: 64, checked: false });
+  });
+  it("keeps a generic request ambiguous when the brand was not specified", () => {
+    const [line] = resolveMentions([m({ heard_text: "petrol pipe", english_name: "petrol pipe", item_id: 22 })], parts, []);
+    expect(line.checked).toBe(false);
+    expect(line.alternatives).toContain(26);
+  });
+  it("flags an incompatible brand even without a matching replacement", () => {
+    const [line] = resolveMentions([m({ heard_text: "Bajaj petrol pipe", brand: "Bajaj", english_name: "petrol pipe", item_id: 22 })], parts, []);
+    expect(line.checked).toBe(false);
+  });
+  it("respects the final corrected quantity and cancellation", () => {
+    const [line] = resolveMentions([m({ item_id: 18, qty: 5 }), m({ item_id: 18, qty: 2 })], parts, []);
+    expect(line.qty).toBe(2);
+    const [cancelled] = resolveMentions([m({ item_id: 18 }), m({ item_id: 18, status: "declined" })], parts, []);
+    expect(cancelled.checked).toBe(false);
+  });
+});
+
+it("prefers the spoken model over a guessed one even when both are BS6", () => {
+  const variants = new Map([
+    [1, { ...catalog.get(22)!, id: 1, brand: "Honda", vehicle_models: ["Shine BS6"] }],
+    [2, { ...catalog.get(22)!, id: 2, brand: "Honda", vehicle_models: ["Unicorn BS6"] }],
+  ]);
+  const [line] = resolveMentions([m({ heard_text: "Honda Unicorn BS6 petrol pipe", english_name: "petrol pipe",
+    brand: "Honda", vehicle_model: "Shine BS6", item_id: 1 })], variants, []);
+  expect(line).toMatchObject({ item_id: 2, checked: false });
+});
+
+it("does not silently substitute a different part with a common word", () => {
+  const [line] = resolveMentions([m({ heard_text: "hero fork pipe", english_name: "fork pipe",
+    brand: "Hero", item_id: 22 })], catalog, []);
+  expect(line.checked).toBe(false);
+});
+
+it("does not merge two different models that the AI gave the same id", () => {
+  const variants = new Map([
+    [1, { ...catalog.get(22)!, id: 1, brand: "Honda", vehicle_models: ["Shine 125"] }],
+    [2, { ...catalog.get(22)!, id: 2, brand: "Honda", vehicle_models: ["Shine 100"] }],
+  ]);
+  const lines = resolveMentions(["Shine 125", "Shine 100"].map(vehicle_model =>
+    m({ heard_text: vehicle_model + " petrol pipe", english_name: "petrol pipe", vehicle_model, item_id: 1 })), variants, []);
+  expect(lines.map(line => line.item_id).sort()).toEqual([1, 2]);
+});
+
+it("does not silently pick a brand for single-word parts like oil", () => {
+  const oils = new Map([1, 2].map(id => [id, { ...catalog.get(22)!, id, brand: id === 1 ? "Gulf" : "Bosch", description: "Oil" }]));
+  const [line] = resolveMentions([m({ heard_text: "oil", english_name: "oil", item_id: 1 })], oils, []);
+  expect(line.checked).toBe(false);
+});
+
+it("does not let a generic alias choose between different compatible models", () => {
+  const twins = new Map(catalog);
+  twins.set(45, { ...catalog.get(22)!, id: 45, vehicle_models: ["SPL"] });
+  const alias = { phrase_key: "petrol pipe", item_id: 22, confirmations: 3, approved_by_owner: false, rejected: false };
+  const [line] = resolveMentions([m({ heard_text: "petrol pipe", english_name: "petrol pipe", item_id: 22 })], twins, [alias]);
+  expect(line.checked).toBe(false);
+});
+
+it("does not tick a part when only a model matches and the part is unrelated", () => {
+  const [line] = resolveMentions([m({ heard_text: "Hero battery", brand: "Hero", english_name: "battery", item_id: 22 })], catalog, []);
+  expect(line.checked).toBe(false);
+});
+
+it("keeps separate conflicting lines available for manual correction", () => {
+  const lines = resolveMentions(["battery", "mirror"].map(name =>
+    m({ heard_text: "Hero " + name, english_name: name, brand: "Hero", item_id: 22 })), catalog, []);
+  expect(lines).toHaveLength(2);
 });

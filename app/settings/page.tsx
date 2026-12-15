@@ -1,4 +1,5 @@
 "use client";
+import { PASSWORD_HINT, passwordError } from "@/lib/validation";
 import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
@@ -45,6 +46,10 @@ function Users() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    if (!form.name.trim()) return setMsg({ ok: false, text: "Enter the staff name." });
+    const issue = passwordError(form.password);
+    if (issue) return setMsg({ ok: false, text: issue });
     setBusy(true);
     setMsg(null);
     const res = await apiFetch("/api/users", { method: "POST", body: JSON.stringify(form) });
@@ -90,9 +95,10 @@ function Users() {
         {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</p>}
         <form onSubmit={add} className="space-y-2 border-t border-slate-100 pt-3">
           <h3 className="text-sm font-semibold">Add staff</h3>
-          <input className="input" placeholder="Name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <input className="input" type="email" placeholder="Login email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <input className="input" placeholder="Password / PIN (min 6)" required minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <input className="input" placeholder="Name" maxLength={60} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <input className="input" type="email" placeholder="Login email" maxLength={254} required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          <input className="input" type="password" autoComplete="new-password" placeholder="New password" required minLength={9} aria-describedby="password-help" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <p id="password-help" className="text-xs text-slate-600">{PASSWORD_HINT}</p>
           <button className="btn-primary w-full" disabled={busy}>{busy ? "Creating…" : "Add staff"}</button>
           <p className="text-xs text-slate-500">To add another owner: add them as staff first, then Edit → Make owner.</p>
         </form>
@@ -147,9 +153,11 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
 
   function save() {
     const body: Record<string, unknown> = {};
-    if (name.trim() && name.trim() !== user.name) body.name = name.trim();
+    if (!name.trim()) return setErr("Enter a name.");
+    if (name.trim() !== user.name) body.name = name.trim();
     if (password) {
-      if (password.length < 6) return setErr("Password must be at least 6 characters.");
+      const issue = passwordError(password);
+      if (issue) return setErr(issue);
       body.password = password;
     }
     if (Object.keys(body).length === 0) return onClose();
@@ -169,10 +177,11 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
       <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white lg:max-w-2xl lg:rounded-3xl p-5 pb-8" onClick={(e) => e.stopPropagation()}>
         <h2 className="font-semibold">Edit {user.role} · {user.email}</h2>
         <label className="block text-sm">Name
-          <input className="input mt-1" value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="input mt-1" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label className="block text-sm">New password / PIN (leave empty to keep)
-          <input className="input mt-1" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="min 6 characters" />
+        <label className="block text-sm">New password (leave empty to keep)
+          <input className="input mt-1" type="password" autoComplete="new-password" minLength={9} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password" />
+          <span className="text-xs text-slate-600">{PASSWORD_HINT}</span>
         </label>
         <div className="flex gap-2">
           <button className="btn-secondary flex-1" onClick={onClose}>Cancel</button>

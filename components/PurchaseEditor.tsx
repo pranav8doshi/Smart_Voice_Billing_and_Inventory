@@ -1,4 +1,5 @@
 "use client";
+import { validAmount } from "@/lib/validation";
 import { Icon } from "@/components/Icon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -12,7 +13,7 @@ export type ScanResult = {
   lines: PurchaseLine[]; duplicate: boolean; model_used: string; file_paths: string[];
 };
 
-type Line = PurchaseLine & { ai_item_id: number | null };
+type Line = PurchaseLine & { rateText?: string; qtyText?: string; ai_item_id: number | null };
 
 const MATCH_BADGE: Record<PurchaseLine["match"], { text: string; cls: string }> = {
   part_number: { text: "part no ✓", cls: "bg-emerald-100 text-emerald-800" },
@@ -83,7 +84,7 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
     if (target) update(target, { item_id: item.id, checked: true });
     else {
       const existing = lines.find((l) => l.item_id === item.id && l.match === "manual");
-      if (existing) update(existing.key, { qty: existing.qty + 1, checked: true });
+      if (existing) update(existing.key, { qtyText: undefined, qty: existing.qty + 1, checked: true });
       else setLines((ls) => [...ls, {
         key: `m${Date.now()}`, item_id: item.id, qty: 1, rate: null, checked: true, confidence: "high", match: "manual",
         alternatives: [], supplier_code: "", code_key: "", line_text: "", ai_item_id: null,
@@ -96,7 +97,11 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
     setErr(null);
     if (!supplier.trim()) return setErr("Enter the supplier name.");
     if (saving.length === 0) return setErr("Tick at least one item.");
-    const bad = saving.find((l) => !Number.isInteger(l.qty) || l.qty <= 0);
+    if (billTotal && !validAmount(billTotal)) return setErr("Enter a non-negative invoice total with up to two decimal places.");
+    if (saving.some(l => l.rate !== null && !validAmount(l.rateText ?? String(l.rate), false, 8))) {
+      return setErr("Enter non-negative rates with up to two decimal places.");
+    }
+    const bad = saving.find(l => !/^\d+$/.test(l.qtyText ?? String(l.qty)) || l.qty <= 0 || l.qty > 2_147_483_647);
     if (bad) return setErr("Every quantity must be a whole number above 0.");
     setBusy(true);
     const { data, error } = await supabaseBrowser().rpc("record_purchase", {
@@ -147,7 +152,7 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
           </label>
         </div>
         <label className="block text-sm">Bill total ₹ (from the bill, to cross-check)
-          <input className="input mt-1" inputMode="decimal" value={billTotal} onChange={(e) => setBillTotal(e.target.value.replace(/[^\d.]/g, ""))} />
+          <input className="input mt-1" inputMode="decimal" value={billTotal} onChange={(e) => setBillTotal(e.target.value)} />
         </label>
       </div>
 
@@ -168,13 +173,13 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
                   {l.line_text && <p className="truncate text-xs text-slate-500">on bill: “{l.line_text}”</p>}
                   {item && <p className="text-xs text-slate-500">in stock now {item.qty}{l.checked ? ` → ${item.qty + l.qty}` : ""}</p>}
                   <div className="flex flex-wrap items-center gap-2">
-                    <button className="stepper" aria-label="Less" onClick={() => update(l.key, { qty: Math.max(1, l.qty - 1) })}>−</button>
+                    <button className="stepper" aria-label="Less" onClick={() => update(l.key, { qtyText: undefined, qty: Math.max(1, l.qty - 1) })}>−</button>
                     <input className="input !min-h-12 w-16 !px-1 text-center font-semibold" inputMode="numeric" aria-label="Quantity"
-                      value={l.qty} onChange={(e) => update(l.key, { qty: Number(e.target.value.replace(/\D/g, "")) || 0 })} />
-                    <button className="stepper" aria-label="More" onClick={() => update(l.key, { qty: l.qty + 1 })}>+</button>
+                      value={l.qtyText ?? l.qty} onChange={(e) => update(l.key, { qtyText: e.target.value, qty: Number(e.target.value) || 0 })} />
+                    <button className="stepper" aria-label="More" onClick={() => update(l.key, { qtyText: undefined, qty: l.qty + 1 })}>+</button>
                     <label className="ml-auto flex items-center gap-1 text-sm">rate ₹
-                      <input className="input !min-h-10 w-20 !px-2" inputMode="decimal" value={l.rate ?? ""}
-                        onChange={(e) => update(l.key, { rate: e.target.value === "" ? null : Number(e.target.value.replace(/[^\d.]/g, "")) })} />
+                      <input className="input !min-h-10 w-20 !px-2" inputMode="decimal" value={l.rateText ?? l.rate ?? ""}
+                        onChange={(e) => update(l.key, { rateText: e.target.value, rate: e.target.value === "" ? null : Number(e.target.value) || 0 })} />
                     </label>
                   </div>
                   <div className="flex flex-wrap gap-2">

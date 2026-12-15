@@ -151,7 +151,8 @@ export function Recorder() {
             Stop
           </button>
           <p className="max-w-xs text-center text-sm text-slate-500">
-            Before stopping, repeat the final list aloud: “Final: Hero wheel bearing 2, petrol pipe 1…”
+            Before stopping, say &ldquo;Final&rdquo;, then part brand, bike model, side, part and quantity.
+            For example, &ldquo;Final, Honda Shine BS6, front brake cable, two pieces.&rdquo;
           </p>
         </>
       ) : phase === "uploading" || phase === "processing" ? (

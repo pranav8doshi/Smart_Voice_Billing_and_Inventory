@@ -147,8 +147,8 @@ function BulkEditor() {
                       aria-label={`${mode === "count" ? "Counted" : "Received"} quantity for ${r.brand} ${r.description}`}
                       value={value}
                       onChange={(ev) => setEdit(r.id, mode === "count"
-                        ? { count: ev.target.value.replace(/\D/g, "") }
-                        : { add: ev.target.value.replace(/\D/g, "") })}
+                        ? { count: ev.target.value }
+                        : { add: ev.target.value })}
                     />
                     <button className="h-11 w-11 shrink-0 rounded-xl border border-slate-300 text-lg active:bg-slate-100"
                       aria-label={`Edit all details of ${r.brand} ${r.description}`} title="Edit all details"
@@ -158,11 +158,11 @@ function BulkEditor() {
                     <div className="mt-2 flex gap-3 text-xs text-slate-600">
                       <label className="flex items-center gap-1">Min
                         <input className="input !min-h-9 w-16 !px-2" inputMode="numeric" placeholder={String(r.min_qty)}
-                          value={e.min ?? ""} onChange={(ev) => setEdit(r.id, { min: ev.target.value.replace(/\D/g, "") })} />
+                          value={e.min ?? ""} onChange={(ev) => setEdit(r.id, { min: ev.target.value })} />
                       </label>
                       <label className="flex items-center gap-1">Price ₹
                         <input className="input !min-h-9 w-24 !px-2" inputMode="decimal" placeholder={String(r.mrp)}
-                          value={e.price ?? ""} onChange={(ev) => setEdit(r.id, { price: ev.target.value.replace(/[^\d.]/g, "") })} />
+                          value={e.price ?? ""} onChange={(ev) => setEdit(r.id, { price: ev.target.value })} />
                       </label>
                     </div>
                   )}

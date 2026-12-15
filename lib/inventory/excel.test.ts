@@ -96,3 +96,10 @@ describe("real .xlsx round trip (write-excel-file → read-excel-file)", () => {
     expect(plans).toEqual([{ op: "update", rowNo: 3, id: 22, label: "Hero Petrol Pipe", changes: [], qty: { from: 0, to: 25 } }]);
   });
 });
+
+it.each([["Discount %", 101], ["MRP", 1.234], ["Qty", 2147483648], ["Cost Price", 100000000]])(
+  "blocks out-of-range %s in Excel and grid edits", (field, value) => {
+    const result = parseSheet([[field], [value]]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.records).toHaveLength(0);
+  });

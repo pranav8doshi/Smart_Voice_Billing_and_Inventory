@@ -18,3 +18,10 @@ it("blocks missing parts and invalid prices", () => {
   expect(validateBillLines([{ ...line, unit_price: NaN }], stock)).toMatch(/price/);
   expect(validateBillLines([{ ...line, rate: -1 }], stock)).toMatch(/price/);
 });
+
+it.each(["-1", "101", "1.2.3", "12.345"])("rejects invalid discount %s", disc => {
+  expect(validateBillLines([{ ...line, disc }], stock)).toMatch(/discount/i);
+});
+it("rejects excess price precision", () => {
+  expect(validateBillLines([{ ...line, unit_price: 1.001 }], stock)).toMatch(/price/);
+});

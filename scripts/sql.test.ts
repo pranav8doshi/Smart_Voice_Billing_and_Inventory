@@ -528,12 +528,12 @@ describe("owner-typed previous balance and line rate (0010)", () => {
     await as(OWNER);
     await db.exec("set role authenticated");
     const o = await db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`, [JSON.stringify({
-      payment_mode: "credit", customer_name: "Old Udhaar Customer", previous_balance: 500,
+      payment_mode: "credit", customer_name: "Old Udhaar Customer", customer_phone: "9123456789", previous_balance: 500,
       lines: [{ item_id: 18, qty: 2, rate: 150, unit_price: 120 }],
     })]);
     await as(STAFF);
     const s = await db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`, [JSON.stringify({
-      payment_mode: "credit", customer_name: "Old Udhaar Customer", previous_balance: 0,
+      payment_mode: "credit", customer_name: "Old Udhaar Customer", customer_phone: "9123456789", previous_balance: 0,
       lines: [{ item_id: 18, qty: 1, rate: 1, unit_price: 1 }],
     })]);
     await db.exec("reset role");
@@ -630,4 +630,51 @@ it("can index every substring branch of customer and bill searches", async () =>
   ]) {
     expect(indexes.rows.some(r => r.tablename === table && r.indexdef.includes("(" + column + " ")), column).toBe(true);
   }
+});
+
+describe("required mobile numbers", () => {
+  it.each([null, "12345", "12345678901", "abc9876543210"])("blocks invalid profile phone %s", async phone => {
+    await db.exec("reset role");
+    await expect(db.query("insert into customers(name,phone) values ('Invalid', $1)", [phone])).rejects.toThrow(/10-digit/);
+  });
+
+  it("normalizes profile phones and prevents duplicate keys or clearing an existing number", async () => {
+    await db.exec("reset role");
+    const saved = await db.query("insert into customers(name,phone) values ('Meera', '+91 90909-09090') returning phone, customer_key");
+    expect(saved.rows[0]).toEqual({ phone: "9090909090", customer_key: "p:9090909090" });
+    await expect(db.query("insert into customers(name,phone) values ('Meera', '9090909090')")).rejects.toThrow(/duplicate/);
+    await expect(db.query("update customers set phone = null where phone = '9090909090'")).rejects.toThrow(/10-digit/);
+  });
+
+  it.each([["credit", ""], ["cash", "1234"], ["upi", "98765432100"]])("rejects invalid %s checkout before stock changes", async (payment_mode, customer_phone) => {
+    await db.exec("reset role");
+    await as(STAFF);
+    const before = await db.query("select qty from items where id = 18");
+    await expect(db.query("select submit_bill($1::jsonb)", [JSON.stringify({
+      payment_mode, customer_name: "Test", customer_phone, lines: [{ item_id: 18, qty: 1 }],
+    })])).rejects.toThrow(/10-digit/);
+    expect((await db.query("select qty from items where id = 18")).rows).toEqual(before.rows);
+  });
+});
+
+it("prevents out-of-range discounts and negative cost prices in direct catalog writes", async () => {
+  await db.exec("reset role");
+  await expect(db.query("update items set discount_pct=101 where id=18")).rejects.toThrow(/discount/);
+  await expect(db.query("update items set cost_price=-1 where id=18")).rejects.toThrow(/cost/);
+});
+
+it("uses the same customer key for local digits before reading the outstanding balance", async () => {
+  const key = await db.query<{ k: string }>("select customer_key('Ravi', $1) k", ["\u096f\u096e76543210"]);
+  expect(key.rows[0].k).toBe("p:9876543210");
+});
+
+it.each(["cash", "upi"])("still supports anonymous %s checkout", async payment_mode => {
+  await db.exec("reset role");
+  await as(STAFF);
+  await db.query("update items set qty = 2 where id = 18");
+  const result = await db.query<{ id: number }>("select submit_bill($1::jsonb) id", [
+    JSON.stringify({ payment_mode, lines: [{ item_id: 18, qty: 1 }] }),
+  ]);
+  const bill = await db.query("select customer_id, customer_phone from bills where id=$1", [result.rows[0].id]);
+  expect(bill.rows[0]).toEqual({ customer_id: null, customer_phone: null });
 });

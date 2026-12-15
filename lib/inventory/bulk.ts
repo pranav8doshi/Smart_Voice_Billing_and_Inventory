@@ -1,3 +1,4 @@
+import { validAmount } from "../validation";
 // Pure helpers for the bulk stock editor (kept out of the page so they can be unit-tested).
 
 export type BulkRow = {
@@ -32,7 +33,7 @@ export function buildChanges(edits: Map<number, BulkEdit>, byId: Map<number, Bul
     if (e.min != null && Number(e.min) !== r.min_qty) c.min_qty = Number(e.min);
     if (e.price != null && e.price !== "") {
       const p = Number(e.price);
-      if (!Number.isFinite(p) || p < 0) {
+      if (!validAmount(e.price, false, 8)) {
         errors.push(`${name}: invalid price`);
         continue;
       }

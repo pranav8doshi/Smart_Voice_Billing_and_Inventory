@@ -1,6 +1,7 @@
 // Turns raw AI mentions into review lines: validates ids, applies alias memory, groups for the review screen.
 import { ALIAS_MIN_CONFIRMATIONS } from "@/lib/config";
 import type { Mention } from "@/lib/ai/types";
+import { voiceIndex } from "./shortlist";
 import { phraseKey } from "@/lib/text/normalize";
 
 export type CatalogInfo = {
@@ -8,6 +9,7 @@ export type CatalogInfo = {
   brand: string;
   description: string;
   vehicle_models: string[];
+  part_number?: string | null;
   mrp: number;
   qty: number;
 };
@@ -32,7 +34,7 @@ export type ReviewLine = {
   item_id: number | null;
   confidence: Mention["confidence"];
   alternatives: number[];
-  source: "alias" | "ai";
+  source: "alias" | "ai" | "catalog";
   group: ReviewGroup;
   checked: boolean;
 };
@@ -59,6 +61,7 @@ export function resolveMentions(
   const lines: ReviewLine[] = [];
 
   const siblingIndex = buildSiblingIndex(catalog);
+  const lookup = voiceIndex([...catalog.values()]);
 
   mentions.forEach((m, idx) => {
     const heard_key = phraseKey(m.heard_text);
@@ -67,32 +70,41 @@ export function resolveMentions(
     let source: ReviewLine["source"] = "ai";
     let alternatives = m.alternatives.filter((a) => catalog.has(a) && a !== item_id);
 
-    // AI hesitated (no pick) but named candidates → suggest the first one, unticked, for one-tap confirm.
-    if (!item_id && alternatives.length > 0) {
-      item_id = alternatives[0];
-      alternatives = alternatives.slice(1);
-      confidence = "low";
-    }
-
-    // Same brand + same part name exists on other rows (e.g. several "Honda Handle Rubber") → never "sure";
-    // always offer the look-alikes so staff can pick the right model/price.
-    if (item_id) {
-      const siblings = (siblingIndex.get(siblingKey(catalog.get(item_id)!)) ?? []).filter((s) => s !== item_id);
-      if (siblings.length > 0) {
-        if (confidence === "high") confidence = "medium";
-        alternatives = [...alternatives, ...siblings.filter((s) => !alternatives.includes(s))];
-      }
-    }
-
+    const { ranked, conflicts } = lookup(m.heard_text, m.english_name, m.brand, m.vehicle_model);
     const alias =
       findAlias(heard_key, aliases) ??
       findAlias(phraseKey(`${m.brand} ${m.english_name} ${m.vehicle_model}`), aliases);
-    if (alias && catalog.has(alias.item_id)) {
+    if (alias && catalog.has(alias.item_id) && !conflicts(alias.item_id)) {
       if (item_id && item_id !== alias.item_id) alternatives = [item_id, ...alternatives];
       item_id = alias.item_id;
       confidence = "high";
       source = "alias";
       alternatives = alternatives.filter((a) => a !== item_id);
+    }
+
+    const best = ranked[0];
+    const strong = best && (best.exactCode || best.hits >= 2 || best.brandHit || best.modelHits > 0 || best.sideHits > 0);
+    const tied = best && ranked[1]?.score === best.score;
+    // Never auto-charge a local correction. Keep the model's original suggestion available.
+    const explicit = !!(m.brand.trim() || m.vehicle_model.trim() || best?.exactCode || best?.sideHits);
+    if (strong && best.item.id !== item_id && !conflicts(best.item.id)
+        && (!item_id || (!tied && explicit && (best.exactCode || source !== "alias")))) {
+      if (item_id) alternatives.unshift(item_id);
+      item_id = best.item.id;
+      confidence = "low";
+      source = "catalog";
+    }
+    if (!item_id && alternatives.length) {
+      item_id = alternatives[0];
+      confidence = "low";
+    }
+    if (item_id) {
+      const siblings = siblingIndex.get(siblingKey(catalog.get(item_id)!)) ?? [];
+      if (siblings.length > 1 && confidence === "high") confidence = "medium";
+      const uncertain = tied || (strong && best.item.id !== item_id);
+      if (conflicts(item_id) || uncertain || m.qty === 0) confidence = "low";
+      const suggestions = ranked.slice(0, 5).filter(r => r.score >= best.score - 5).map(r => r.item.id);
+      alternatives = [...new Set([...suggestions, ...alternatives, ...siblings])].filter(id => id !== item_id);
     }
 
     const qty = Math.max(1, m.qty || 1);
@@ -142,7 +154,7 @@ function groupFor(
   return { group: "check", checked: confidence === "medium" };
 }
 
-/** Same item mentioned twice (customer repeated it) → keep one line, largest qty, strongest status. */
+/** Keep the latest explicit request or cancellation, ignoring subsequent price inquiries. */
 function dedupe(lines: ReviewLine[]): ReviewLine[] {
   const order: Record<ReviewGroup, number> = { sure: 0, check: 1, out_of_stock: 2, unmatched: 3, maybe: 4 };
   const byItem = new Map<number, ReviewLine>();
@@ -158,9 +170,14 @@ function dedupe(lines: ReviewLine[]): ReviewLine[] {
       out.push(l);
       continue;
     }
-    // A later "requested" beats an earlier "price_only"/"declined" and vice versa keeps the stronger.
-    if (order[l.group] < order[prev.group]) Object.assign(prev, { ...l, key: prev.key });
-    prev.qty = Math.max(prev.qty, l.qty);
+    if (l.status === "requested" && prev.status === "requested"
+        && (l.confidence === "low" || prev.confidence === "low")
+        && phraseKey(l.english_name) !== phraseKey(prev.english_name)) {
+      // Different parts can be assigned the same wrong ID. Let staff repair both.
+      out.push(l);
+    } else if (l.status !== "price_only" || prev.status === "price_only") {
+      Object.assign(prev, { ...l, key: prev.key });
+    }
   }
   return out.sort((a, b) => order[a.group] - order[b.group]);
 }

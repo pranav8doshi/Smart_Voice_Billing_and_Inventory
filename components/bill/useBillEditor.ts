@@ -2,6 +2,7 @@
 // All billing state + logic, shared by the phone view and the laptop (desktop) view.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { MOBILE_HINT, mobileNumber, needsMobile, validAmount } from "@/lib/validation";
 import { validateBillLines } from "@/lib/billing";
 import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
 import type { ReviewGroup, ReviewLine } from "@/lib/matching/resolve";
@@ -14,6 +15,8 @@ export type EditorLine = {
   item_id: number | null;
   qty: number;
   unit_price: number | null; // null = use the item's MRP
+  rateText?: string;
+  priceText?: string;
   disc?: string | null; // owner-typed discount % (kept as typed; null = derived from price)
   rate?: number | null; // owner-set rate for this line (null = item MRP, or catalog price if no MRP)
   checked: boolean;
@@ -85,21 +88,24 @@ export function linePricing(line: EditorLine, item: ItemInfo) {
 
 /** Patch when the owner edits the rate: keep the discount %, recalculate the net rate. */
 export function patchRate(line: EditorLine, item: ItemInfo, text: string): Partial<EditorLine> {
-  const r = Number(text.replace(/[^\d.]/g, "")) || 0;
+  if (!validAmount(text, false, 8)) return { rateText: text };
+  const r = Number(text);
   const d = Math.min(100, Number(linePricing(line, item).discText) || 0);
-  return { rate: r, unit_price: round2(r * (1 - d / 100)) };
+  return { rateText: text, priceText: undefined, rate: r, unit_price: round2(r * (1 - d / 100)) };
 }
 
 /** Patch when the owner edits the discount %: net rate = rate − discount. */
 export function patchDisc(line: EditorLine, item: ItemInfo, text: string): Partial<EditorLine> {
-  const t = text.replace(/[^\d.]/g, "");
+  if (text && (!validAmount(text) || Number(text) > 100)) return { disc: text };
+  const t = text;
   const d = Math.min(100, Number(t) || 0);
-  return { disc: t, unit_price: round2(linePricing(line, item).rate * (1 - d / 100)) };
+  return { disc: t, priceText: undefined, unit_price: round2(linePricing(line, item).rate * (1 - d / 100)) };
 }
 
 /** Patch when the owner edits the net rate directly: discount % follows. */
 export function patchPrice(text: string): Partial<EditorLine> {
-  return { disc: null, unit_price: text === "" ? null : Number(text.replace(/[^\d.]/g, "")) || 0 };
+  if (!validAmount(text, false, 8)) return { priceText: text };
+  return { disc: null, priceText: text, unit_price: Number(text) };
 }
 
 // ───────── the hook ─────────
@@ -164,7 +170,7 @@ export function useBillEditor(sessionId?: string) {
   // Balance is remembered together with the customer it belongs to, so editing the name/phone never shows a stale one.
   const [balanceFor, setBalanceFor] = useState<{ key: string; value: number } | null>(null);
   const custName = customerName.trim();
-  const custPhone = customerPhone.replace(/\D/g, "");
+  const custPhone = mobileNumber(customerPhone) ?? "";
   const custKey = customerId
     ? `id:${customerId}`
     : custPhone.length >= 6
@@ -319,7 +325,7 @@ export function useBillEditor(sessionId?: string) {
     }
     setPicker(null);
     if (targetKey) {
-      update(targetKey, { item_id: item.id, unit_price: null, disc: null, rate: null, checked: item.qty > 0 });
+      update(targetKey, { item_id: item.id, unit_price: null, disc: null, rate: null, priceText: undefined, rateText: undefined, checked: item.qty > 0 });
       return targetKey;
     }
     const existing = lines.find((l) => l.item_id === item.id);
@@ -341,7 +347,7 @@ export function useBillEditor(sessionId?: string) {
     const alt = items.get(altId);
     if (!alt) return;
     update(line.key, {
-      item_id: altId, unit_price: null, disc: null, rate: null, checked: alt.qty > 0,
+      item_id: altId, unit_price: null, disc: null, rate: null, priceText: undefined, rateText: undefined, checked: alt.qty > 0,
       alternatives: line.item_id ? [line.item_id, ...line.alternatives.filter((x) => x !== altId)] : line.alternatives.filter((x) => x !== altId),
     });
   }
@@ -395,15 +401,18 @@ export function useBillEditor(sessionId?: string) {
     setError(null);
     const problem = validateBillLines(billLines, items);
     if (problem) return setError(problem);
-    if (billNo && (!Number.isSafeInteger(Number(billNo)) || Number(billNo) <= 0)) return setError("Enter a positive whole bill number.");
+    if (billNo && (!/^\d+$/.test(billNo) || !Number.isSafeInteger(Number(billNo)) || Number(billNo) <= 0)) return setError("Enter a positive whole bill number.");
     if (!billDate) return setError("Select a bill date.");
-    if (!Number.isFinite(Number(roundOff)) || (!isOwner && Math.abs(roundNum) > 1)) return setError("Check the round off amount.");
-    if (isOwner && (!Number.isFinite(Number(pkgFwd)) || pkgNum < 0 || !Number.isFinite(Number(prevOverride)))) {
-      return setError("Check packaging charges and previous balance.");
+    if (roundOff && (!validAmount(roundOff, true) || (!isOwner && Math.abs(roundNum) > 1))) {
+      return setError("Check the round off amount. Staff can adjust by up to one rupee.");
     }
+    if (isOwner && ((pkgFwd && !validAmount(pkgFwd)) || (prevOverride && !validAmount(prevOverride, true)))) {
+      return setError("Check packaging charges and previous balance. Use up to two decimal places.");
+    }
+    if (total >= 1e10 || total + pkgNum + roundNum >= 1e10) return setError("Bill total exceeds the supported amount.");
     if (total + pkgNum + roundNum < 0) return setError("Bill total cannot be negative.");
-    if (payment === "credit" && !customerName.trim() && !customerPhone.trim()) {
-      return setError("Credit bill needs a customer name or phone.");
+    if (!custPhone && (customerPhone.trim() || customerId || needsMobile(payment, customerName, customerAddress))) {
+      return setError(MOBILE_HINT + " Only anonymous cash or UPI bills can omit it.");
     }
     setBusy(true);
     const payload = {
@@ -411,7 +420,7 @@ export function useBillEditor(sessionId?: string) {
       payment_mode: payment,
       customer_id: customerId,
       customer_name: customerName,
-      customer_phone: customerPhone,
+      customer_phone: custPhone,
       customer_address: customerAddress,
       pkg_fwd: pkgNum,
       round_off: roundNum,

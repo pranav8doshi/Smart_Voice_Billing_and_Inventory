@@ -1,19 +1,25 @@
+import { passwordError } from "@/lib/validation";
 import { z } from "zod";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
 const BAN_FOREVER = "876000h"; // ~100 years
 
+const NewPassword = z.string().superRefine((password, ctx) => {
+  const message = passwordError(password);
+  if (message) ctx.addIssue({ code: "custom", message });
+});
+
 const CreateBody = z.object({
   name: z.string().trim().min(1).max(60),
-  email: z.string().trim().toLowerCase().email(),
-  password: z.string().min(6).max(72),
+  email: z.string().trim().toLowerCase().max(254).email(),
+  password: NewPassword,
 });
 
 const PatchBody = z.object({
   user_id: z.string().uuid(),
   name: z.string().trim().min(1).max(60).optional(),
-  password: z.string().min(6).max(72).optional(),
+  password: NewPassword.optional(),
   disabled: z.boolean().optional(),
 });
 

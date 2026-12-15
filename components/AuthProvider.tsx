@@ -145,10 +145,10 @@ function LoginForm() {
               <input className="input mt-1.5" type="email" placeholder="you@example.com" autoComplete="username"
                 value={email} onChange={(e) => setEmail(e.target.value)} required />
             </label>
-            <label className="block text-sm font-medium text-slate-700">Password / PIN
+            <label className="block text-sm font-medium text-slate-700">Password
               <div className="relative mt-1.5">
                 <input className="input pr-16" type={showPw ? "text" : "password"} autoComplete="current-password"
-                  value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+                  value={password} onChange={(e) => setPassword(e.target.value)} required />
                 <button type="button" onClick={() => setShowPw((v) => !v)}
                   className="absolute inset-y-0 right-1.5 my-auto h-8 rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-slate-100">
                   {showPw ? "Hide" : "Show"}

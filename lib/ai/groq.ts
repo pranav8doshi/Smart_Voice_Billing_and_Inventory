@@ -22,6 +22,8 @@ export async function groqExtract(input: ExtractionInput): Promise<Extraction> {
     file: await toFile(Buffer.from(input.audio), `recording.${ext}`, { type: input.mimeType }),
     model: GROQ_STT_MODEL,
     prompt: input.vocabularyHint,
+    // Leave unset for mixed-language conversations.
+    language: process.env.GROQ_STT_LANGUAGE?.trim() || undefined,
     temperature: 0,
   });
   const transcript = (stt.text ?? "").trim();
@@ -53,5 +55,5 @@ export async function groqExtract(input: ExtractionInput): Promise<Extraction> {
   });
   const text = completion.choices[0]?.message?.content;
   if (!text) throw new Error("Groq returned no output");
-  return ExtractionSchema.parse(JSON.parse(text));
+  return { ...ExtractionSchema.parse(JSON.parse(text)), transcript };
 }

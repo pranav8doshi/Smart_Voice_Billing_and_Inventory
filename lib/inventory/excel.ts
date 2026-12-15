@@ -1,3 +1,4 @@
+import { validAmount } from "../validation";
 // Excel stock file: column layout, parsing uploaded sheets, and planning the changes to show before saving.
 // Pure (no DOM / DB) so it can be unit-tested; the page handles reading/writing the .xlsx file.
 import { normalizeText } from "@/lib/text/normalize";
@@ -88,7 +89,11 @@ export function parseSheet(rows: unknown[][]): { records: SheetRow[]; errors: Ro
     let bad = false;
     for (const [i, col] of colMap) {
       const p = parseCell(row[i], col.kind);
-      if (!p.ok) {
+      if (!p.ok || (typeof p.value === "number" && (
+        (col.kind === "int" && col.key !== "id" && p.value > 2_147_483_647) ||
+        (col.kind === "number" && !validAmount(String(p.value), false, 8)) ||
+        (col.key === "discount_pct" && p.value > 100)
+      ))) {
         errors.push({ rowNo: r + 1, message: `"${cellText(row[i])}" is not a valid ${col.title}` });
         bad = true;
       } else if (p.value !== undefined) {

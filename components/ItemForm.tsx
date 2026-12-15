@@ -1,4 +1,6 @@
 "use client";
+import { validAmount } from "@/lib/validation";
+import { validStockQty } from "@/lib/inventory/bulk";
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { normalizeText } from "@/lib/text/normalize";
@@ -108,7 +110,14 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
     if (!form) return;
     setErr(null);
     if (!form.brand.trim() || !form.description.trim()) return setErr("Company and Part Name are required.");
-    if (form.mrp === "" || Number(form.mrp) < 0) return setErr("Enter the MRP.");
+    if (!validAmount(form.mrp, false, 8)) return setErr("Enter a non-negative MRP with up to two decimal places.");
+    if (form.cost_price && !validAmount(form.cost_price, false, 8)) return setErr("Enter a valid non-negative cost price.");
+    if (form.discount_pct && (!validAmount(form.discount_pct) || Number(form.discount_pct) > 100)) {
+      return setErr("Discount must be between 0 and 100 percent.");
+    }
+    if (!validStockQty(form.min_qty) || (form.opening_qty && !validStockQty(form.opening_qty))) {
+      return setErr("Reorder and opening quantities must be non-negative whole numbers.");
+    }
     const models = form.vehicle_models.split(/[,/]/).map((m) => m.trim().toUpperCase()).filter(Boolean);
     setBusy(true);
     const { data, error } = await supabaseBrowser().rpc("owner_save_item", {
@@ -142,7 +151,7 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
     </label>
   );
   const money = (k: keyof FullItem, label: string) =>
-    text(k, label, { inputMode: "decimal", onChange: (e) => set(k, e.target.value.replace(/[^\d.]/g, "")) });
+    text(k, label, { inputMode: "decimal", onChange: (e) => set(k, e.target.value) });
 
   return (
     <div className="space-y-3">
@@ -202,10 +211,10 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
         {money("mrp", "MRP ₹ *")}
         {money("cost_price", "Cost / buying price ₹")}
         {money("discount_pct", "Discount %")}
-        {text("min_qty", "Reorder at (min qty)", { inputMode: "numeric", onChange: (e) => set("min_qty", e.target.value.replace(/\D/g, "")) })}
+        {text("min_qty", "Reorder at (min qty)", { inputMode: "numeric", onChange: (e) => set("min_qty", e.target.value) })}
       </div>
       {!form.id && !hideOpeningQty && text("opening_qty", "Opening stock (qty on shelf now)", {
-        inputMode: "numeric", onChange: (e) => set("opening_qty", e.target.value.replace(/\D/g, "")),
+        inputMode: "numeric", onChange: (e) => set("opening_qty", e.target.value),
       })}
 
       {form.id && (

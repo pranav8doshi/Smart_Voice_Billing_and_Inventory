@@ -1,8 +1,9 @@
 "use client";
+import { needsMobile } from "@/lib/validation";
 import { Icon } from "@/components/Icon";
 // Laptop / desktop billing screen: estimate-style header, spreadsheet item grid, keyboard-first entry.
 import { useEffect, useRef, useState } from "react";
-import { itemLabel } from "@/lib/format";
+import { voiceOptionLabel } from "@/lib/format";
 import { ItemSearch, useItemSearch, type ItemInfo } from "@/components/ItemSearch";
 import { loadRecentItems, rememberItem, rememberSearch } from "@/lib/recentItems";
 import { GROUP_META, linePricing, patchDisc, patchPrice, patchRate, type BillState, type EditorLine } from "./useBillEditor";
@@ -93,7 +94,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
           <div className="flex items-center gap-2">
             <span className={label}>Bill No</span>
             <input className={`${field} max-w-48`} inputMode="numeric" value={billNo ?? ""} placeholder={suggestedBillNo}
-              onChange={(e) => setBillNo(e.target.value.replace(/\D/g, ""))} />
+              onChange={(e) => setBillNo(e.target.value)} />
           </div>
           <div className="flex items-center gap-2">
             <span className={label}>Date</span>
@@ -124,7 +125,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
               value={customerName}
               selectedCustomerId={customerId}
               disabled={!editable}
-              placeholder={payment === "credit" ? "Search name or phone (required)" : "Search name or phone (optional)"}
+              placeholder="Search name or phone"
               onChangeName={onCustomerNameChange}
               onSelectCustomer={selectCustomer}
               onClearCustomer={clearCustomer}
@@ -138,7 +139,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
               value={customerPhone}
               selectedCustomerId={customerId}
               disabled={!editable}
-              placeholder="Search by phone number"
+              placeholder={needsMobile(payment, customerName, customerAddress) ? "10-digit mobile required" : "Search mobile (optional)"}
               onChangeName={onCustomerPhoneChange}
               onSelectCustomer={selectCustomer}
             />
@@ -213,7 +214,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
             {isOwner ? (
               <input className={`${field} w-32 text-right`} inputMode="decimal" placeholder="0"
                 value={prevOverride ?? (prevBalance ? String(prevBalance) : "")}
-                onChange={(e) => setPrevOverride(e.target.value.replace(/[^\d.-]/g, ""))} />
+                onChange={(e) => setPrevOverride(e.target.value)} />
             ) : <span className="w-32 text-right">{money(prevBalance ?? 0)}</span>}
           </div>
           <div className="flex justify-between"><span>This Bill Amount</span><span className="w-32 text-right">{money(grand)}</span></div>
@@ -227,13 +228,13 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
             <span>Pkg.&amp;Fwd.</span>
             {isOwner ? (
               <input className={`${field} w-32 text-right`} inputMode="decimal" value={pkgFwd} placeholder="0"
-                onChange={(e) => setPkgFwd(e.target.value.replace(/[^\d.]/g, ""))} />
+                onChange={(e) => setPkgFwd(e.target.value)} />
             ) : <span className="w-32 text-right">{money(0)}</span>}
           </div>
           <div className="flex items-center justify-between gap-2">
             <span>Round Off <span className="text-[11px] text-slate-500">(e.g. -0.23)</span></span>
             <input className={`${field} w-32 text-right`} inputMode="decimal" value={roundOff} placeholder="0.00"
-              onChange={(e) => setRoundOff(e.target.value.replace(/[^\d.-]/g, ""))} />
+              onChange={(e) => setRoundOff(e.target.value)} />
           </div>
         </div>
 
@@ -305,7 +306,7 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
               const alt = bill.items.get(a);
               return alt ? (
                 <button key={a} className="rounded border border-slate-300 bg-white px-1.5 text-[11px] hover:bg-slate-50" onClick={() => onAlternative(a)}
-                  title="Swap to this part">↔ {itemLabel(alt)}</button>
+                  title="Swap to this part">↔ {voiceOptionLabel(alt)}</button>
               ) : null;
             })}
             {(!item || line.group !== "added") && (
@@ -321,7 +322,7 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
       <td className={td}>
         <input className={`${cellIn} font-semibold ${low ? "!text-red-600" : ""}`} inputMode="numeric" disabled={!editable || !item}
           data-line={line.key} data-cell="qty" value={line.qty} title={low ? "Not enough stock" : undefined}
-          onChange={(e) => onChange({ qty: Math.max(0, Number(e.target.value.replace(/\D/g, "")) || 0) })}
+          onChange={(e) => { if (/^\d*$/.test(e.target.value)) onChange({ qty: Number(e.target.value) }); }}
           onBlur={() => { if (line.qty <= 0) onChange({ qty: 1 }); }}
           onKeyDown={(e) => next(e, isOwner ? "disc" : "entry")} />
       </td>
@@ -329,7 +330,7 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
         <>
           <td className={`${td} text-right`}>
             {isOwner && editable ? (
-              <input className={cellIn} inputMode="decimal" data-line={line.key} data-cell="rate" value={p.rate}
+              <input className={cellIn} inputMode="decimal" data-line={line.key} data-cell="rate" value={line.rateText ?? p.rate}
                 onChange={(e) => onChange(patchRate(line, item, e.target.value))} onKeyDown={(e) => next(e, "disc")} />
             ) : money(p.rate)}
           </td>
@@ -341,7 +342,7 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
           </td>
           <td className={`${td} text-right`}>
             {isOwner && editable ? (
-              <input className={cellIn} inputMode="decimal" data-line={line.key} data-cell="net" value={p.price}
+              <input className={cellIn} inputMode="decimal" data-line={line.key} data-cell="net" value={line.priceText ?? p.price}
                 onChange={(e) => onChange(patchPrice(e.target.value))} onKeyDown={(e) => next(e, "entry")} />
             ) : money(p.price)}
           </td>
@@ -352,7 +353,7 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
       )}
       <td className={`${td} text-center`}>
         {editable && !line.checked && line.item_id && (
-          <button className="mr-1 rounded bg-emerald-700 px-1.5 text-[11px] font-semibold text-white" title="Add to bill" onClick={onInclude}>＋</button>
+          <button className="mr-1 rounded bg-emerald-700 px-1.5 text-[11px] font-semibold text-white" title="Add to bill" onClick={onInclude}>Add</button>
         )}
         {editable && (
           <button className="text-slate-400 hover:text-red-600" title="Remove line" aria-label="Remove line" onClick={onRemove}>✕</button>
