@@ -31,17 +31,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!session) return;
+    const controller = new AbortController();
     supabaseBrowser()
       .from("profiles")
       .select("user_id, name, role, disabled")
       .eq("user_id", session.user.id)
+      .abortSignal(controller.signal)
       .maybeSingle()
       .then(({ data, error }) => {
+        if (controller.signal.aborted) return;
         if (error) setProfileError({ userId: session.user.id, message: error.message });
         else if (!data) setProfileError({ userId: session.user.id, message: "" });
         else if (data.disabled) setProfileError({ userId: session.user.id, message: "This login has been disabled by the owner." });
-        else setProfile(data as Profile);
+        else {
+          setProfileError(null);
+          setProfile(data as Profile);
+        }
       });
+    return () => controller.abort();
   }, [session]);
 
   const signOut = async () => {

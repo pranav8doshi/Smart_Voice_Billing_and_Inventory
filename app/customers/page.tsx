@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useCustomers } from "@/lib/useSearch";
 import { Icon } from "@/components/Icon";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { rupees } from "@/lib/format";
@@ -31,51 +32,15 @@ function makeCustomerKey(name: string, phone: string): string | null {
 }
 
 export default function CustomersPage() {
-  const [customers, setCustomers] = useState<Customer[] | null>(null);
+  const [revision, setRevision] = useState(0);
   const [q, setQ] = useState("");
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
-  const load = useCallback(async (search: string) => {
-    const term = search.trim().replace(/[,()%]/g, " ").trim();
-    const digits = term.replace(/\D/g, "");
-    let query = supabaseBrowser()
-      .from("customers")
-      .select("id, name, phone, address, balance, updated_at")
-      .order("updated_at", { ascending: false })
-      .limit(200);
-    if (term) {
-      const filters = [`name.ilike.%${term}%`, `phone.ilike.%${term}%`, `address.ilike.%${term}%`];
-      if (digits.length >= 3) filters.push(`customer_key.ilike.%${digits}%`);
-      query = query.or(filters.join(","));
-    }
-    const { data, error: err } = await query;
-    if (err) {
-      setPageError(err.message);
-      setCustomers([]);
-      return;
-    }
-    setPageError(null);
-    setCustomers(
-      (data ?? []).map((r) => ({
-        id: Number(r.id),
-        name: String(r.name ?? ""),
-        phone: r.phone ? String(r.phone) : null,
-        address: r.address ? String(r.address) : null,
-        balance: Number(r.balance ?? 0),
-        updated_at: String(r.updated_at ?? ""),
-      }))
-    );
-  }, []);
-
-  useEffect(() => {
-    const t = window.setTimeout(() => {
-      load(q);
-    }, 150);
-    return () => window.clearTimeout(t);
-  }, [q, load]);
+  const { rows, loading, error: searchError } = useCustomers(q, true, revision);
+  const customers = loading ? null : rows;
 
   function openAdd() {
     setError(null);
@@ -132,7 +97,7 @@ export default function CustomersPage() {
     }
 
     setForm(null);
-    load(q);
+    setRevision(n => n + 1);
   }
 
   async function deleteCustomer(c: Customer) {
@@ -140,7 +105,7 @@ export default function CustomersPage() {
     setPageError(null);
     const { error: err } = await supabaseBrowser().from("customers").delete().eq("id", c.id);
     if (err) return setPageError(err.message);
-    load(q);
+    setRevision(n => n + 1);
   }
 
   const renderBalance = (bal: number) => {
@@ -170,11 +135,11 @@ export default function CustomersPage() {
           onChange={(e) => setQ(e.target.value)}
         />
 
-        {pageError && (
-          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{pageError}</p>
+        {(pageError || searchError) && (
+          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{pageError || searchError}</p>
         )}
 
-        {!customers ? (
+        {searchError ? null : !customers ? (
           <p className="py-8 text-center text-slate-500">Loading…</p>
         ) : customers.length === 0 ? (
           <p className="py-8 text-center text-slate-500">

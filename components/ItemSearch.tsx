@@ -1,4 +1,5 @@
 "use client";
+import { useSearch } from "@/lib/useSearch";
 import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -31,10 +32,10 @@ export function ItemSearch({
   placeholder?: string;
 }) {
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<ItemInfo[]>([]);
+  const { rows: results, loading, error, searching } = useItemSearch(q);
   const [suggested, setSuggested] = useState<{ label: string; items: ItemInfo[] } | null>(null);
   const [searches] = useState<string[]>(() => (typeof window === "undefined" ? [] : recentSearches()));
-  const [loading, setLoading] = useState(false);
+
 
   useEffect(() => {
     let alive = true;
@@ -44,19 +45,6 @@ export function ItemSearch({
     };
   }, []);
 
-  useEffect(() => {
-    const query = normalizeText(q);
-    if (query.length < 2) return;
-    const t = window.setTimeout(async () => {
-      setLoading(true);
-      const { data } = await supabaseBrowser().rpc("search_items", { q: query, lim: 15 });
-      setResults(((data ?? []) as ItemInfo[]).map(toItemInfo));
-      setLoading(false);
-    }, 250);
-    return () => window.clearTimeout(t);
-  }, [q]);
-
-  const searching = normalizeText(q).length >= 2;
   const list = searching ? results : suggested?.items ?? [];
 
   function pick(r: ItemInfo) {
@@ -64,7 +52,6 @@ export function ItemSearch({
     if (searching) rememberSearch(q);
     onPick(r);
     setQ("");
-    setResults([]);
   }
 
   return (
@@ -92,7 +79,8 @@ export function ItemSearch({
           {suggested === null ? "Loading…" : suggested.items.length ? suggested.label : "No parts yet — add items in Stock"}
         </p>
       )}
-      {searching && !loading && results.length === 0 && (
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {searching && !error && !loading && results.length === 0 && (
         <p className="px-1 pt-3 text-sm text-slate-500">No parts found for “{q.trim()}”.</p>
       )}
       <ul className="mt-2 divide-y divide-slate-100">
@@ -120,4 +108,31 @@ export function ItemSearch({
 
 export function toItemInfo(r: ItemInfo): ItemInfo {
   return { ...r, id: Number(r.id), mrp: Number(r.mrp), qty: Number(r.qty) };
+}
+
+
+async function fetchItems(query: string, signal: AbortSignal) {
+  const sb = supabaseBrowser();
+  const { data, error } = await sb.rpc("search_items", { q: query, lim: 15 }).abortSignal(signal);
+  if (error) throw error;
+  const list = ((data ?? []) as ItemInfo[]).map(toItemInfo);
+  // Older installations may still need a separate MRP lookup.
+  const missing = list.filter(item => !Number.isFinite(item.mrp));
+  if (missing.length && !signal.aborted) {
+    const prices = await sb.from("items").select("id, mrp").in("id", missing.map(x => x.id)).abortSignal(signal);
+    if (prices.error) throw prices.error;
+    const mrp = new Map((prices.data ?? []).map(r => [Number(r.id), Number(r.mrp)]));
+    for (const item of missing) item.mrp = mrp.get(item.id) ?? 0;
+  }
+  return list;
+}
+
+export function useItemSearch(text: string, open = true) {
+  const query = normalizeText(text);
+  const searching = query.length >= 2;
+  const result = useSearch(open && searching ? query : null, fetchItems);
+  const code = text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const exact = (item: ItemInfo) => Number((item.part_number ?? "").toLowerCase().replace(/[^a-z0-9]/g, "") === code);
+  const rows = code ? [...result.rows].sort((a, b) => exact(b) - exact(a)) : result.rows;
+  return { ...result, rows, searching };
 }

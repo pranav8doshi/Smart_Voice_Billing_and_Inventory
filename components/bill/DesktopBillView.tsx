@@ -2,10 +2,8 @@
 import { Icon } from "@/components/Icon";
 // Laptop / desktop billing screen: estimate-style header, spreadsheet item grid, keyboard-first entry.
 import { useEffect, useRef, useState } from "react";
-import { supabaseBrowser } from "@/lib/supabase/browser";
 import { itemLabel } from "@/lib/format";
-import { normalizeText } from "@/lib/text/normalize";
-import { ItemSearch, toItemInfo, type ItemInfo } from "@/components/ItemSearch";
+import { ItemSearch, useItemSearch, type ItemInfo } from "@/components/ItemSearch";
 import { loadRecentItems, rememberItem, rememberSearch } from "@/lib/recentItems";
 import { GROUP_META, linePricing, patchDisc, patchPrice, patchRate, type BillState, type EditorLine } from "./useBillEditor";
 import { CustomerSearchField } from "./CustomerSearchField";
@@ -378,7 +376,6 @@ function measureColumns(box: HTMLElement | null): { offset: number; widths: numb
 
 function ItemEntry({ onPick }: { onPick: (item: ItemInfo) => void }) {
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<ItemInfo[]>([]);
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   const [recent, setRecent] = useState<{ label: string; items: ItemInfo[] }>({ label: "", items: [] });
@@ -392,33 +389,8 @@ function ItemEntry({ onPick }: { onPick: (item: ItemInfo) => void }) {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  useEffect(() => {
-    const query = normalizeText(q);
-    if (query.length < 2) return;
-    const t = window.setTimeout(async () => {
-      const sb = supabaseBrowser();
-      const { data } = await sb.rpc("search_items", { q: query, lim: 12 });
-      const list = ((data ?? []) as ItemInfo[]).map(toItemInfo);
-      // Fill MRP if the search result lacks it (database not yet on migration 0012).
-      if (list.length && list.some((x) => x.mrp === undefined || Number.isNaN(x.mrp))) {
-        const { data: m } = await sb.from("items").select("id, mrp").in("id", list.map((x) => x.id));
-        const mrp = new Map((m ?? []).map((r) => [Number(r.id), Number(r.mrp ?? 0)]));
-        for (const it of list) it.mrp = mrp.get(it.id) ?? 0;
-      }
-      // Exact part-code match first (typed code + Enter adds it).
-      const code = q.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-      list.sort((a, b) => Number((b.part_number ?? "").toLowerCase().replace(/[^a-z0-9]/g, "") === code)
-        - Number((a.part_number ?? "").toLowerCase().replace(/[^a-z0-9]/g, "") === code));
-      setResults(list);
-      setActive(0);
-      setOpen(true);
-      setCols(measureColumns(boxRef.current));
-    }, 180);
-    return () => window.clearTimeout(t);
-  }, [q]);
-
-  // Empty box → recently added parts on this device; typing → search results.
-  const shown = !open ? [] : normalizeText(q).length >= 2 ? results : q.trim() === "" ? recent.items : [];
+  const { rows, searching, error } = useItemSearch(q, open);
+  const shown = !open ? [] : searching ? rows : q.trim() === "" ? recent.items : [];
 
   function choose(it: ItemInfo | undefined) {
     if (!it) return;
@@ -426,7 +398,6 @@ function ItemEntry({ onPick }: { onPick: (item: ItemInfo) => void }) {
     if (q.trim()) rememberSearch(q);
     onPick(it);
     setQ("");
-    setResults([]);
     setOpen(false);
   }
 
@@ -449,11 +420,12 @@ function ItemEntry({ onPick }: { onPick: (item: ItemInfo) => void }) {
         }}
         onBlur={() => window.setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => {
-          if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, shown.length - 1)); }
+          if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, Math.max(0, shown.length - 1))); }
           else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
           else if (e.key === "Enter") { e.preventDefault(); choose(shown[active]); }
           else if (e.key === "Escape") { setOpen(false); setQ(""); }
         }} />
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
       {shown.length > 0 && (
         <ul className="absolute top-9 left-0 z-30 max-h-80 overflow-y-auto rounded-lg border border-slate-300 bg-white shadow-xl"
           style={{ width: width ?? "100%", left: cols ? cols.offset : 0 }}>

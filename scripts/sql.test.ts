@@ -619,3 +619,15 @@ describe("MRP only (0012)", () => {
     expect(Number(li.rows[0].unit_price)).toBe(150);
   });
 });
+
+it("can index every substring branch of customer and bill searches", async () => {
+  await db.exec("reset role");
+  const indexes = await db.query<{ tablename: string; indexdef: string }>(
+    "select tablename, indexdef from pg_indexes where schemaname = 'public' and indexdef like '%gin_trgm_ops%'");
+  for (const [table, column] of [
+    ["customers", "name"], ["customers", "phone"], ["customers", "customer_key"], ["customers", "address"],
+    ["bills", "customer_name"], ["bills", "customer_phone"], ["items", "search_text"],
+  ]) {
+    expect(indexes.rows.some(r => r.tablename === table && r.indexdef.includes("(" + column + " ")), column).toBe(true);
+  }
+});

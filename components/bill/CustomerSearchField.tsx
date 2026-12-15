@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { supabaseBrowser } from "@/lib/supabase/browser";
+import { useCustomers } from "@/lib/useSearch";
 
 export type CustomerOption = {
   id: number;
@@ -38,8 +38,7 @@ export function CustomerSearchField({
   onClearCustomer,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const [rows, setRows] = useState<CustomerOption[]>([]);
-  const [loading, setLoading] = useState(false);
+  const { rows, loading, error } = useCustomers(open && !disabled ? value : null);
   const [hi, setHi] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -50,42 +49,6 @@ export function CustomerSearchField({
     document.addEventListener("mousedown", onDocDown);
     return () => document.removeEventListener("mousedown", onDocDown);
   }, []);
-
-  useEffect(() => {
-    if (!open || disabled) return;
-    let alive = true;
-    setLoading(true);
-    const timer = window.setTimeout(async () => {
-      const term = value.trim().replace(/[,()%]/g, " ").trim();
-      const digits = term.replace(/\D/g, "");
-      let query = supabaseBrowser()
-        .from("customers")
-        .select("id, name, phone, address, balance")
-        .order("updated_at", { ascending: false })
-        .limit(8);
-      if (term) {
-        const filters = [`name.ilike.%${term}%`, `phone.ilike.%${term}%`];
-        if (digits.length >= 3) filters.push(`customer_key.ilike.%${digits}%`);
-        query = query.or(filters.join(","));
-      }
-      const { data } = await query;
-      if (!alive) return;
-      const list = (data ?? []).map((r) => ({
-        id: Number(r.id),
-        name: String(r.name ?? ""),
-        phone: r.phone ? String(r.phone) : null,
-        address: r.address ? String(r.address) : null,
-        balance: Number(r.balance ?? 0),
-      }));
-      setRows(list);
-      setHi(0);
-      setLoading(false);
-    }, 150);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [open, value, disabled]);
 
   function pick(c: CustomerOption) {
     onSelectCustomer(c);
@@ -102,16 +65,17 @@ export function CustomerSearchField({
           disabled={disabled}
           placeholder={placeholder}
           autoComplete="off"
-          onFocus={() => setOpen(true)}
+          onFocus={() => { setOpen(true); setHi(0); }}
           onChange={(e) => {
             onChangeName(e.target.value);
-            if (!open) setOpen(true);
+            setOpen(true);
+            setHi(0);
           }}
           onKeyDown={(e) => {
             if (!open) {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setOpen(true);
+                setOpen(true); setHi(0);
               }
               return;
             }
@@ -137,7 +101,7 @@ export function CustomerSearchField({
             onMouseDown={(e) => {
               e.preventDefault();
               onClearCustomer();
-              setOpen(true);
+              setOpen(true); setHi(0);
             }}
           >
             ✕
@@ -145,6 +109,7 @@ export function CustomerSearchField({
         )}
       </div>
 
+      {open && error && <p role="alert" className="text-xs text-red-700">{error}</p>}
       {open && !disabled && (loading || rows.length > 0) && (
         <div
           role="listbox"

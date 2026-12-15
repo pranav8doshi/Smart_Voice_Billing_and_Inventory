@@ -25,7 +25,7 @@ Next.js 16 (App Router, TypeScript) · Tailwind v4 · Supabase (Postgres, Auth, 
 
 ### Setup
 1. **Supabase**: create a free project at supabase.com.
-   - In **SQL Editor**, run `supabase/migrations/0001_init.sql`, then `0002_grants_and_hardening.sql`, then `0003_bulk_stock.sql`, then `0004_single_owner.sql`, then `0005_staff_price_lock.sql`, then `0006_owner_admin.sql`, then `0007_co_owners.sql`, `0008_purchases.sql`, `0009_excel_import.sql`, `0010_bill_print_and_balance.sql`, `0011_round_off.sql`, `0012_mrp_only.sql` (in that order).
+   - In **SQL Editor**, run every SQL file in `supabase/migrations/` once in numeric order, including `0013_customers.sql` and `0014_customers_delete.sql`. For an existing project, apply only the pending files.
    Shop name / tagline / address printed on bills: `lib/config.ts` (`SHOP_NAME`, `SHOP_TAGLINE`, `SHOP_ADDRESS`).
    - Under **Authentication → Sign In / Providers → Email**, turn **off** "Confirm email" so the owner can sign in straight away.
 2. **API keys**: copy `.env.example` to `.env` and fill it in (see the table below). You need at least a Gemini key or a Groq key.
@@ -44,6 +44,14 @@ Next.js 16 (App Router, TypeScript) · Tailwind v4 · Supabase (Postgres, Auth, 
 5. **Stock**: items start at qty 0. Use **Stock → tap item → Stock in** to enter real counts.
 
 Try the AI on a recording without the database: `npm run try:audio -- my-recording.webm`.
+
+### Search performance
+
+Apply `supabase/migrations/20261215161450_search_indexes.sql` after 0014 for partial mobile numbers, addresses and past bills. Schedule index creation outside busy hours because it can block writes. The UI changes also work before the migration. Each search box keeps up to 16 results in memory for five seconds. Selecting a customer refreshes their balance from the database.
+
+### Verification
+
+Run `npm run check` for lint, Next.js route type generation, TypeScript, Vitest and a production build. Database tests use local PGlite. Run `npm audit` separately to check the locked dependencies against the npm registry.
 
 ### Environment variables
 | Var | Where from |

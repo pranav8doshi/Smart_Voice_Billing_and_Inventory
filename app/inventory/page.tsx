@@ -1,7 +1,8 @@
 "use client";
+import { useStockRows } from "@/lib/inventory/useStockRows";
 import { Icon } from "@/components/Icon";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { StockGrid } from "@/components/StockGrid";
 import { useIsDesktop } from "@/lib/useIsDesktop";
@@ -15,16 +16,6 @@ type Row = {
   id: number; brand: string; description: string; vehicle_models: string[]; part_number: string | null;
   mrp: number; qty: number; min_qty: number; search_text: string; active: boolean;
 };
-
-async function fetchRows(): Promise<Row[]> {
-  const { data } = await supabaseBrowser()
-    .from("items")
-    .select("id, brand, description, vehicle_models, part_number, mrp, qty, min_qty, search_text, active")
-    .order("brand")
-    .order("description")
-    .limit(5000);
-  return (data ?? []).map((r) => ({ ...r, id: Number(r.id), mrp: Number(r.mrp) })) as Row[];
-}
 
 /** Everyone sees available quantities; only the owner can change stock or item details. */
 export default function InventoryPage() {
@@ -54,20 +45,13 @@ function DesktopStock({ isOwner }: { isOwner: boolean }) {
 }
 
 function Inventory({ isOwner }: { isOwner: boolean }) {
-  const [rows, setRows] = useState<Row[] | null>(null);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [editing, setEditing] = useState<Row | null>(null);
   const [adding, setAdding] = useState(false);
   const [reload, setReload] = useState(0);
 
-  useEffect(() => {
-    let alive = true;
-    fetchRows().then((r) => alive && setRows(r));
-    return () => {
-      alive = false;
-    };
-  }, [reload]);
+  const { rows, failed } = useStockRows(reload, true);
 
   const active = (rows ?? []).filter((r) => r.active);
   const terms = normalizeText(q).split(" ").filter(Boolean);
@@ -120,7 +104,9 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
         <p className="text-xs text-slate-500">
           {isOwner ? "Tap an item to change its stock or edit all its details." : "Available quantity of each part (view only)."}
         </p>
-        {!rows ? (
+        {failed ? (
+          <p role="alert">Could not load stock. <button className="underline" onClick={() => setReload(n => n + 1)}>Retry</button></p>
+        ) : !rows ? (
           <p className="py-6 text-center text-slate-500">Loading…</p>
         ) : (
           <>

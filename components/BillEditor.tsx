@@ -14,6 +14,8 @@ import {
 export function BillEditor({ sessionId }: { sessionId?: string }) {
   const bill = useBillEditor(sessionId);
   const desktop = useIsDesktop();
+  if (sessionId && !bill.loading && !bill.session) return <p role="alert" className="p-6">{bill.error ?? "Session not found"}</p>;
+  if (bill.session?.status === "discarded") return <p className="p-6">This recording was discarded.</p>;
   if (bill.loading) return <p className="p-6 text-center">Loading…</p>;
   return desktop ? <DesktopBillView bill={bill} /> : <MobileBillView bill={bill} />;
 }

@@ -1,28 +1,17 @@
 "use client";
+import { useStockRows } from "@/lib/inventory/useStockRows";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { itemLabel } from "@/lib/format";
 import { normalizeText } from "@/lib/text/normalize";
-import { buildChanges, type BulkEdit, type BulkRow } from "@/lib/inventory/bulk";
+import { buildChanges, type BulkEdit } from "@/lib/inventory/bulk";
 import { ItemForm } from "@/components/ItemForm";
 
-type Row = BulkRow & { vehicle_models: string[]; search_text: string };
 type Mode = "count" | "add";
 type Filter = "all" | "low" | "out" | "edited";
 const PAGE = 300; // rows rendered at a time (tap "Show more" for the rest)
-
-async function fetchRows(): Promise<Row[]> {
-  const { data } = await supabaseBrowser()
-    .from("items")
-    .select("id, brand, description, vehicle_models, part_number, mrp, qty, min_qty, search_text")
-    .eq("active", true)
-    .order("brand")
-    .order("description")
-    .limit(5000);
-  return (data ?? []).map((r) => ({ ...r, id: Number(r.id), mrp: Number(r.mrp) })) as Row[];
-}
 
 export default function BulkStockPage() {
   return (
@@ -33,7 +22,6 @@ export default function BulkStockPage() {
 }
 
 function BulkEditor() {
-  const [rows, setRows] = useState<Row[] | null>(null);
   const [reload, setReload] = useState(0);
   const [mode, setMode] = useState<Mode>("count");
   const [showExtra, setShowExtra] = useState(false);
@@ -46,13 +34,7 @@ function BulkEditor() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [detailsFor, setDetailsFor] = useState<number | null>(null);
 
-  useEffect(() => {
-    let alive = true;
-    fetchRows().then((r) => alive && setRows(r));
-    return () => {
-      alive = false;
-    };
-  }, [reload]);
+  const { rows, failed } = useStockRows(reload);
 
   const byId = useMemo(() => new Map((rows ?? []).map((r) => [r.id, r])), [rows]);
   const changes = useMemo(() => buildChanges(edits, byId), [edits, byId]);
@@ -135,7 +117,9 @@ function BulkEditor() {
           Also edit reorder level (min qty) and price
         </label>
 
-        {!rows ? (
+        {failed ? (
+          <p role="alert">Could not load stock. <button className="underline" onClick={() => setReload(n => n + 1)}>Retry</button></p>
+        ) : !rows ? (
           <p className="py-6 text-center text-slate-500">Loading…</p>
         ) : (
           <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">

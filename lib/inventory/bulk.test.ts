@@ -8,6 +8,12 @@ const rows: BulkRow[] = [
 const byId = new Map(rows.map((r) => [r.id, r]));
 
 describe("buildChanges", () => {
+  it.each(["-1", "1.5", "", " ", "NaN", "2147483648"])("rejects invalid quantities %j", count => {
+    const result = buildChanges(new Map([[18, { count }]]), byId);
+    expect(result.list).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+  });
+
   it("skips no-ops and builds set/add/min/price changes", () => {
     const edits = new Map<number, BulkEdit>([
       [18, { count: "3", min: "2" }], // same as current → nothing

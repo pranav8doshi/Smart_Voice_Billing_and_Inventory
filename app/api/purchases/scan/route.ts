@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { allItems } from "@/lib/inventory/pages";
 import { SUPPLIER_BILL_MAX_FILES, SUPPLIER_BILLS_BUCKET } from "@/lib/config";
 import { scanSupplierBill } from "@/lib/ai/billScan";
 import { resolvePurchaseLines, type PurchaseCatalogItem, type SupplierCode } from "@/lib/matching/purchase";
-import { handle, HttpError, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
 export const maxDuration = 120;
 const BUCKET = SUPPLIER_BILLS_BUCKET;
@@ -18,7 +19,7 @@ const Body = z.object({
 export async function POST(req: Request) {
   return handle(async () => {
     await requireCaller(req, { owner: true });
-    const { files } = Body.parse(await req.json());
+    const { files } = await readBody(req, Body);
     const db = supabaseAdmin();
 
     const blobs = await Promise.all(
@@ -29,11 +30,8 @@ export async function POST(req: Request) {
       }),
     );
 
-    const [{ data: items, error: iErr }, { data: codes }] = await Promise.all([
-      db.from("items").select("id, brand, description, vehicle_models, part_number").order("id").limit(5000),
-      db.from("supplier_item_codes").select("supplier_norm, code_key, item_id, confirmations").limit(5000),
-    ]);
-    if (iErr) throw new HttpError(500, iErr.message);
+    const items = await allItems((after, size) => db.from("items")
+      .select("id, brand, description, vehicle_models, part_number").gt("id", after).order("id").limit(size));
     const catalog: PurchaseCatalogItem[] = (items ?? []).map((i) => ({ ...i, id: Number(i.id) }));
 
     // One automatic retry: transient network errors from the AI API do happen.
@@ -53,16 +51,20 @@ export async function POST(req: Request) {
     }
 
     const supplierNorm = scan.supplier_name.trim().toLowerCase().replace(/\s+/g, " ");
+    const { data: codes, error: codeError } = await db.from("supplier_item_codes")
+      .select("code_key, item_id, confirmations").eq("supplier_norm", supplierNorm)
+      .order("confirmations", { ascending: false });
+    if (codeError) throw codeError;
     const supplierCodes: SupplierCode[] = (codes ?? [])
-      .filter((c) => c.supplier_norm === supplierNorm)
       .map((c) => ({ code_key: c.code_key, item_id: Number(c.item_id), confirmations: c.confirmations }));
     const lines = resolvePurchaseLines(scan.lines, catalog, supplierCodes);
 
     // Same supplier + invoice no already saved? Warn before the owner adds stock twice.
     let duplicate = false;
     if (scan.invoice_no.trim()) {
-      const { data: dup } = await db.from("purchases").select("id")
+      const { data: dup, error: duplicateError } = await db.from("purchases").select("id")
         .eq("supplier_norm", supplierNorm).ilike("invoice_no", scan.invoice_no.trim()).limit(1);
+      if (duplicateError) throw duplicateError;
       duplicate = (dup ?? []).length > 0;
     }
 

@@ -2,6 +2,7 @@
 // All billing state + logic, shared by the phone view and the laptop (desktop) view.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { validateBillLines } from "@/lib/billing";
 import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
 import type { ReviewGroup, ReviewLine } from "@/lib/matching/resolve";
 import { toItemInfo, type ItemInfo } from "@/components/ItemSearch";
@@ -192,11 +193,13 @@ export function useBillEditor(sessionId?: string) {
   }
 
   function onCustomerNameChange(name: string) {
+    setPrevOverride(null);
     if (customerId !== null) setCustomerId(null);
     setCustomerName(name);
   }
 
   function onCustomerPhoneChange(phone: string) {
+    setPrevOverride(null);
     if (customerId !== null) setCustomerId(null);
     setCustomerPhone(phone);
   }
@@ -204,22 +207,26 @@ export function useBillEditor(sessionId?: string) {
   // Look up this customer's running balance once a phone or name is entered (or refresh by customerId).
   useEffect(() => {
     if (!custKey) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     if (customerId) {
       supabaseBrowser()
         .from("customers")
         .select("balance")
         .eq("id", customerId)
+        .abortSignal(signal)
         .maybeSingle()
         .then(({ data, error: err }) => {
-          if (!err && data) setBalanceFor({ key: `id:${customerId}`, value: Number(data.balance ?? 0) });
+          if (!signal.aborted && !err && data) setBalanceFor({ key: `id:${customerId}`, value: Number(data.balance ?? 0) });
         });
-      return;
+      return () => controller.abort();
     }
     const t = window.setTimeout(() => {
       supabaseBrowser().rpc("customer_balance", { p_name: custName || null, p_phone: custPhone.length >= 6 ? custPhone : null })
-        .then(({ data, error: err }) => { if (!err) setBalanceFor({ key: custKey, value: Number(data) }); });
-    }, 400);
-    return () => window.clearTimeout(t);
+        .abortSignal(signal)
+        .then(({ data, error: err }) => { if (!signal.aborted && !err) setBalanceFor({ key: custKey, value: Number(data) }); });
+    }, custPhone.length >= 10 ? 0 : 250);
+    return () => { controller.abort(); window.clearTimeout(t); };
   }, [customerId, custKey, custName, custPhone]);
 
   const loadItems = useCallback(async (ids: number[]) => {
@@ -286,11 +293,14 @@ export function useBillEditor(sessionId?: string) {
   // Owner can type the previous balance (e.g. old udhaar from the paper book); otherwise it's looked up.
   const prevUsed = isOwner && prevOverride !== null && prevOverride !== "" ? Number(prevOverride) || 0 : prevBalance ?? 0;
   const balanceAfter = prevUsed + grand - receivedNum;
-  const stockProblems = billLines.filter((l) => (items.get(l.item_id!)?.qty ?? 0) < l.qty);
 
   const grouped = useMemo(() => {
     const g = new Map<EditorLine["group"], EditorLine[]>();
-    for (const l of lines) g.set(l.group, [...(g.get(l.group) ?? []), l]);
+    for (const line of lines) {
+      const group = g.get(line.group);
+      if (group) group.push(line);
+      else g.set(line.group, [line]);
+    }
     return GROUP_ORDER.filter((k) => g.has(k)).map((k) => [k, g.get(k)!] as const);
   }, [lines]);
 
@@ -350,7 +360,12 @@ export function useBillEditor(sessionId?: string) {
     if (lines.length > 0 && !window.confirm("Cancel this bill? Nothing will be saved and stock won't change.")) return;
     setBusy(true);
     if (sessionId) {
-      await apiFetch(`/api/sessions/${sessionId}/discard`, { method: "POST" }).catch(() => null);
+      const res = await apiFetch(`/api/sessions/${sessionId}/discard`, { method: "POST" }).catch(() => null);
+      if (!res?.ok) {
+        const body = await res?.json().catch(() => null);
+        setBusy(false);
+        return setError(body?.error ?? "Could not cancel the bill. Please retry.");
+      }
     }
     resetForm();
     setBusy(false);
@@ -361,7 +376,11 @@ export function useBillEditor(sessionId?: string) {
     if (!sessionId) return;
     setBusy(true);
     setError(null);
-    const res = await apiFetch(`/api/sessions/${sessionId}/process`, { method: "POST" });
+    const res = await apiFetch(`/api/sessions/${sessionId}/process`, { method: "POST" }).catch(() => null);
+    if (!res) {
+      setBusy(false);
+      return setError("Connection lost. Refresh to check the recording.");
+    }
     const body = await res.json().catch(() => ({}));
     if (!res.ok) setError(body.error ?? "Processing failed");
     const { data } = await supabaseBrowser()
@@ -374,8 +393,15 @@ export function useBillEditor(sessionId?: string) {
   async function submit() {
     if (busy) return;
     setError(null);
-    if (billLines.length === 0) return setError("Tick at least one item.");
-    if (stockProblems.length) return setError("Some items don't have enough stock. Untick them or fix stock first.");
+    const problem = validateBillLines(billLines, items);
+    if (problem) return setError(problem);
+    if (billNo && (!Number.isSafeInteger(Number(billNo)) || Number(billNo) <= 0)) return setError("Enter a positive whole bill number.");
+    if (!billDate) return setError("Select a bill date.");
+    if (!Number.isFinite(Number(roundOff)) || (!isOwner && Math.abs(roundNum) > 1)) return setError("Check the round off amount.");
+    if (isOwner && (!Number.isFinite(Number(pkgFwd)) || pkgNum < 0 || !Number.isFinite(Number(prevOverride)))) {
+      return setError("Check packaging charges and previous balance.");
+    }
+    if (total + pkgNum + roundNum < 0) return setError("Bill total cannot be negative.");
     if (payment === "credit" && !customerName.trim() && !customerPhone.trim()) {
       return setError("Credit bill needs a customer name or phone.");
     }
@@ -416,6 +442,15 @@ export function useBillEditor(sessionId?: string) {
           reason: l.item_id ? "out_of_stock" : "not_carried",
         })),
     };
+    if (sessionId && session?.status === "failed") {
+      const res = await apiFetch(`/api/sessions/${sessionId}/manual`, { method: "POST" }).catch(() => null);
+      if (!res?.ok) {
+        const body = await res?.json().catch(() => null);
+        setBusy(false);
+        return setError(body?.error ?? "Could not prepare the manual bill. Please retry.");
+      }
+      setSession({ ...session, status: "review", error: null });
+    }
     const { data, error: err } = await supabaseBrowser().rpc("submit_bill", { payload });
     setBusy(false);
     if (err) return setError(err.message);

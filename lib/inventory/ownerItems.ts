@@ -1,11 +1,12 @@
 "use client";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import type { ItemRecord } from "@/lib/inventory/excel";
+import { allItems } from "./pages";
 
 /** Owner: every item with all columns (cost / mechanic price come via the owner-only RPC). */
 export async function loadAllItems(): Promise<ItemRecord[]> {
-  const { data, error } = await supabaseBrowser().rpc("owner_items");
-  if (error) throw new Error(error.message);
+  const data = await allItems<Record<string, unknown> & { id: number }>((after, size) =>
+    supabaseBrowser().rpc("owner_items").gt("id", after).order("id").limit(size));
   const num = (v: unknown) => (v == null || v === "" ? null : Number(v));
   return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
     id: Number(r.id), brand: String(r.brand), part_number: (r.part_number as string) ?? null,

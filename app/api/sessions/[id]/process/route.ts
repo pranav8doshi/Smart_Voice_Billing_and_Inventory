@@ -1,4 +1,6 @@
 import { extractFromAudio } from "@/lib/ai";
+import { allItems } from "@/lib/inventory/pages";
+import { getSession, transition } from "@/lib/server/sessions";
 import { buildAliasText, buildVocabularyHint, SYSTEM_PROMPT, type CatalogLine } from "@/lib/ai/prompt";
 import {
   ALIAS_MIN_CONFIRMATIONS, FULL_CATALOG_PROMPT_MAX_ITEMS, MAX_PROMPT_ALIASES, RECORDINGS_BUCKET,
@@ -15,33 +17,30 @@ export async function POST(req: Request, ctx: RouteContext<"/api/sessions/[id]/p
     const { id } = await ctx.params;
     const db = supabaseAdmin();
 
-    const { data: session } = await db.from("recording_sessions").select("*").eq("id", id).maybeSingle();
-    if (!session) throw new HttpError(404, "Session not found");
-    if (session.staff_id !== caller.id && caller.role !== "owner") throw new HttpError(403, "Not your session");
+    const session = await getSession(id, caller);
     if (!["uploaded", "failed", "review"].includes(session.status)) {
       throw new HttpError(409, `Session is ${session.status}`);
     }
     if (!session.audio_path) throw new HttpError(410, "Audio no longer available");
 
-    await db.from("recording_sessions").update({ status: "processing", error: null }).eq("id", id);
+    await transition(id, [session.status], { status: "processing", error: null });
     try {
       const { data: blob, error: dlErr } = await db.storage.from(RECORDINGS_BUCKET).download(session.audio_path);
       if (dlErr || !blob) throw new Error(`Audio not found in storage: ${dlErr?.message ?? "missing"}`);
       const audio = new Uint8Array(await blob.arrayBuffer());
       if (audio.byteLength < 1000) throw new Error("Recording is empty");
 
-      const [{ data: items, error: iErr }, { data: aliasRows, error: aErr }] = await Promise.all([
-        db.from("items")
+      const [items, { data: aliasRows, error: aErr }] = await Promise.all([
+        allItems((after, size) => db.from("items")
           .select("id, brand, vehicle_models, description, part_number, mrp, qty")
           .eq("active", true)
-          .order("id"),
+          .gt("id", after).order("id").limit(size)),
         db.from("item_aliases")
           .select("phrase, phrase_key, item_id, confirmations, approved_by_owner, rejected")
           .eq("rejected", false)
           .order("confirmations", { ascending: false })
           .limit(2000),
       ]);
-      if (iErr) throw iErr;
       if (aErr) throw aErr;
 
       const catalogLines: CatalogLine[] = (items ?? []).map((i) => ({
@@ -75,19 +74,21 @@ export async function POST(req: Request, ctx: RouteContext<"/api/sessions/[id]/p
       const aliases: AliasRow[] = (aliasRows ?? []).map((a) => ({ ...a, item_id: Number(a.item_id) }));
       const lines = resolveMentions(result.mentions, catalog, aliases);
 
-      await db.from("recording_sessions").update({
+      await transition(id, ["processing"], {
         status: "review",
         transcript: result.transcript,
         ai_items: lines,
         model_used: result.model_used,
         latency_ms: result.latency_ms,
-      }).eq("id", id);
+      });
 
       return Response.json({ id, transcript: result.transcript, lines, model_used: result.model_used });
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      await db.from("recording_sessions").update({ status: "failed", error: msg.slice(0, 1000) }).eq("id", id);
-      throw new HttpError(502, msg);
+      if (e instanceof HttpError && e.status === 409) throw e;
+      console.error("[sessions/process]", e);
+      const error = "Could not process recording. Retry or enter the bill manually.";
+      await transition(id, ["processing"], { status: "failed", error });
+      throw new HttpError(502, error);
     }
   });
 }

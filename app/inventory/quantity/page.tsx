@@ -1,4 +1,6 @@
 "use client";
+import { useStockRows } from "@/lib/inventory/useStockRows";
+import { validStockQty } from "@/lib/inventory/bulk";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
@@ -15,17 +17,6 @@ type Row = {
 type Filter = "all" | "low" | "out" | "changed";
 const PAGE = 300;
 
-async function fetchRows(): Promise<Row[]> {
-  const { data } = await supabaseBrowser()
-    .from("items")
-    .select("id, brand, description, vehicle_models, part_number, qty, min_qty, search_text")
-    .eq("active", true)
-    .order("brand")
-    .order("description")
-    .limit(5000);
-  return (data ?? []).map((r) => ({ ...r, id: Number(r.id) })) as Row[];
-}
-
 export default function EditQuantitiesPage() {
   return (
     <OwnerOnly>
@@ -35,7 +26,6 @@ export default function EditQuantitiesPage() {
 }
 
 function QuantityEditor() {
-  const [rows, setRows] = useState<Row[] | null>(null);
   const [reload, setReload] = useState(0);
   const [newQty, setNewQty] = useState<Map<number, string>>(new Map()); // item id → typed quantity
   const [q, setQ] = useState("");
@@ -44,13 +34,7 @@ function QuantityEditor() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  useEffect(() => {
-    let alive = true;
-    fetchRows().then((r) => alive && setRows(r));
-    return () => {
-      alive = false;
-    };
-  }, [reload]);
+  const { rows, failed } = useStockRows(reload);
 
   // Only real changes (typed value differs from current qty) are saved.
   const changes = useMemo(() => {
@@ -87,7 +71,10 @@ function QuantityEditor() {
   }
 
   async function save() {
-    if (changes.length === 0) return;
+    if (busy || changes.length === 0) return;
+    if ([...newQty.values()].some(v => !validStockQty(v))) {
+      return setMsg({ ok: false, text: "Enter whole quantities from 0 to 2147483647." });
+    }
     setBusy(true);
     setMsg(null);
     const { data, error } = await supabaseBrowser().rpc("bulk_update_stock", {
@@ -131,7 +118,9 @@ function QuantityEditor() {
           ))}
         </div>
 
-        {!rows ? (
+        {failed ? (
+          <p role="alert">Could not load stock. <button className="underline" onClick={() => setReload(n => n + 1)}>Retry</button></p>
+        ) : !rows ? (
           <p className="py-6 text-center text-slate-500">Loading…</p>
         ) : (
           <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">

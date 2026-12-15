@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
-import { handle, HttpError, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
 const Body = z.object({
   user_id: z.string().uuid(),
@@ -15,7 +15,7 @@ const Body = z.object({
 export async function POST(req: Request) {
   return handle(async () => {
     const caller = await requireCaller(req, { owner: true });
-    const body = Body.parse(await req.json());
+    const body = await readBody(req, Body);
     const db = supabaseAdmin();
 
     // Re-confirm the caller's password with a throwaway, non-persistent client.
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     });
     const { error: pwErr } = await check.auth.signInWithPassword({ email, password: body.password });
     if (pwErr) throw new HttpError(403, "Your password is wrong");
-    await check.auth.signOut().catch(() => {});
+    await check.auth.signOut({ scope: "local" }).catch(() => {});
 
     const { data: target } = await db.from("profiles").select("role, disabled, name").eq("user_id", body.user_id).maybeSingle();
     if (!target) throw new HttpError(404, "User not found");

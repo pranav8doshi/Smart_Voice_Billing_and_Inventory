@@ -1,17 +1,19 @@
 import { z } from "zod";
 import { AUDIO_RETENTION_DAYS, MAX_RECORDING_SECONDS, RECORDINGS_BUCKET } from "@/lib/config";
-import { handle, HttpError, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
 const Body = z.object({
-  mime: z.string().max(100).default("audio/webm"),
-  duration_s: z.number().min(0).max(MAX_RECORDING_SECONDS + 30),
+  mime: z.string().trim().toLowerCase().max(100)
+    .regex(/^audio\/(webm|ogg|mp4)(;\s*codecs=["a-z0-9._-]+)?$/, "Unsupported audio format")
+    .default("audio/webm"),
+  duration_s: z.number().positive().max(MAX_RECORDING_SECONDS + 30),
 });
 
 /** Create a recording session and a signed URL the phone uploads the audio to directly. */
 export async function POST(req: Request) {
   return handle(async () => {
     const caller = await requireCaller(req);
-    const body = Body.parse(await req.json());
+    const body = await readBody(req, Body);
     const db = supabaseAdmin();
 
     const ext = body.mime.includes("mp4") ? "m4a" : body.mime.includes("ogg") ? "ogg" : "webm";
@@ -33,7 +35,8 @@ export async function POST(req: Request) {
     const { data: signed, error: sErr } = await db.storage.from(RECORDINGS_BUCKET).createSignedUploadUrl(path);
     if (sErr || !signed) throw new HttpError(500, sErr?.message ?? "Could not create upload URL");
 
-    await db.from("recording_sessions").update({ audio_path: path }).eq("id", session.id);
+    const { error: pathError } = await db.from("recording_sessions").update({ audio_path: path }).eq("id", session.id).select("id").single();
+    if (pathError) throw pathError;
     return Response.json({ id: session.id, path, token: signed.token });
   });
 }

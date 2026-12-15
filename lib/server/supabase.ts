@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 let admin: SupabaseClient | null = null;
@@ -25,20 +26,31 @@ export class HttpError extends Error {
 
 /** Resolve the signed-in user from `Authorization: Bearer <access token>`; throws 401/403. */
 export async function requireCaller(req: Request, opts: { owner?: boolean } = {}): Promise<Caller> {
-  const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+  const token = req.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token) throw new HttpError(401, "Not signed in");
   const db = supabaseAdmin();
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, "Invalid session");
-  const { data: profile } = await db
+  const { data: profile, error: lookupError } = await db
     .from("profiles")
     .select("role, name, disabled")
     .eq("user_id", data.user.id)
     .maybeSingle();
-  if (!profile) throw new HttpError(403, "No shop profile for this user");
+  if (lookupError) throw new HttpError(500, "Could not check shop access");
+  if (!profile || !["owner", "staff"].includes(profile.role)) throw new HttpError(403, "No shop profile for this user");
   if (profile.disabled) throw new HttpError(403, "This login has been disabled by the owner");
   if (opts.owner && profile.role !== "owner") throw new HttpError(403, "Owner only");
   return { id: data.user.id, role: profile.role, name: profile.name };
+}
+
+export async function readBody<T>(req: Request, schema: z.ZodType<T>): Promise<T> {
+  const body = await req.json().catch(() => { throw new HttpError(400, "Invalid JSON body"); });
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new HttpError(400, `Invalid ${issue.path.join(".") || "request"}: ${issue.message}`);
+  }
+  return parsed.data;
 }
 
 /** Wrap a route handler body: converts thrown errors into JSON responses. */
@@ -46,9 +58,10 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status });
+    if (e instanceof HttpError && e.status < 500) return Response.json({ error: e.message }, { status: e.status });
     console.error(e);
-    const msg = e instanceof Error ? e.message : "Server error";
-    return Response.json({ error: msg }, { status: 500 });
+    const status = e instanceof HttpError ? e.status : 500;
+    const error = status === 502 ? "Processing failed. Please retry or use manual entry." : "Server error. Please retry.";
+    return Response.json({ error }, { status });
   }
 }

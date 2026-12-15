@@ -7,9 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "import:csv": "tsx scripts/import-items.ts",
     "try:audio": "tsx --conditions=react-server scripts/try-audio.ts",
     "recover:owner": "tsx scripts/recover-owner.ts"
@@ -41,5 +42,13 @@
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "archiver-node": {
+      "minimatch": "11.0.12"
+    },
+    "readdir-glob": {
+      "minimatch": "11.0.12"
+    }
   }
 }

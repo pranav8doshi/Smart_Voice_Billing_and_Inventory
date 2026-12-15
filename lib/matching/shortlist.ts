@@ -27,8 +27,10 @@ export function shortlistCatalog(transcript: string, catalog: CatalogLine[], max
     const metaWords = tokens(`${c.brand} ${c.vehicle_models.join(" ")} ${c.part_number ?? ""}`);
     let score = 0;
     for (const w of descWords) if (heard.some((h) => wordMatch(h, w))) score += 2; // part words matter most
+    const descHit = score > 0;
+    if (!descHit) return { c, score, descHit };
     for (const w of metaWords) if (heard.some((h) => wordMatch(h, w))) score += 1;
-    return { c, score, descHit: descWords.some((w) => heard.some((h) => wordMatch(h, w))) };
+    return { c, score, descHit };
   });
   return scored
     .filter((s) => s.descHit)

@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useSearch } from "@/lib/useSearch";
+import { customerTerm } from "@/lib/search";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { rupees } from "@/lib/format";
@@ -10,36 +12,33 @@ type BillRow = {
   bill_no?: number | null; bill_date?: string | null; balance_after?: number | null;
 };
 
+async function fetchBills(term: string, signal: AbortSignal) {
+  const run = (cols: string, numberCol: "bill_no" | "id") => {
+    let query = supabaseBrowser().from("bills").select(cols).order("created_at", { ascending: false }).limit(100);
+    if (/^\d+$/.test(term)) query = query.or(`${numberCol}.eq.${term},customer_phone.ilike.%${term}%`);
+    else if (term) query = query.ilike("customer_name", `%${term.replace(/[%_,()]/g, "")}%`);
+    return query.abortSignal(signal);
+  };
+  let result = await run("id, total, payment_mode, customer_name, created_at, bill_no, bill_date, balance_after", "bill_no");
+  // Only retry legacy schemas when PostgreSQL reports a missing column.
+  if (result.error?.code === "42703" && !signal.aborted) {
+    result = await run("id, total, payment_mode, customer_name, created_at", "id");
+  }
+  if (result.error) throw result.error;
+  return (result.data ?? []) as unknown as BillRow[];
+}
+
 export default function BillsPage() {
   const router = useRouter();
-  const [bills, setBills] = useState<BillRow[] | null>(null);
   const [q, setQ] = useState("");
-
-  useEffect(() => {
-    let alive = true;
-    const term = q.trim();
-    const run = (cols: string, numberCol: "bill_no" | "id") => {
-      let query = supabaseBrowser().from("bills").select(cols).order("created_at", { ascending: false }).limit(100);
-      if (/^\d+$/.test(term)) query = query.or(`${numberCol}.eq.${term},customer_phone.ilike.%${term}%`);
-      else if (term) query = query.ilike("customer_name", `%${term.replace(/[%_,()]/g, "")}%`);
-      return query;
-    };
-    run("id, total, payment_mode, customer_name, created_at, bill_no, bill_date, balance_after", "bill_no").then(async ({ data, error }) => {
-      // Fallback before migration 0010 (no bill_no / bill_date columns yet).
-      const rows = error ? (await run("id, total, payment_mode, customer_name, created_at", "id")).data : data;
-      if (alive) setBills((rows ?? []) as unknown as BillRow[]);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [q]);
+  const { rows: bills, loading, error } = useSearch(customerTerm(q), fetchBills);
 
   return (
     <div>
       <h1 className="page-title">Past Bills</h1>
       <div className="px-4">
         <input className="input" placeholder="Bill no., customer name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
-        {!bills ? (
+        {error ? <p role="alert" className="text-red-700">{error}</p> : loading ? (
           <p className="py-6 text-center text-slate-500">Loading…</p>
         ) : bills.length === 0 ? (
           <p className="py-6 text-center text-slate-500">No bills yet.</p>

@@ -1,0 +1,19 @@
+type BillLine = { item_id: number | null; qty: number; unit_price: number | null; rate?: number | null };
+
+/** Different voice mentions can resolve to the same part, even at different prices. */
+export function validateBillLines(lines: BillLine[], items: ReadonlyMap<number, { qty: number; mrp: number }>) {
+  if (!lines.length) return "Tick at least one item.";
+  const totals = new Map<number, number>();
+  for (const { item_id, qty, unit_price, rate } of lines) {
+    if (!item_id || !items.has(item_id)) return "Wait for item details to load or select the part again.";
+    const item = items.get(item_id)!;
+    if (!Number.isSafeInteger(qty) || qty <= 0) return "Quantities must be positive whole numbers.";
+    if ([unit_price ?? item.mrp, rate ?? item.mrp].some(n => !Number.isFinite(n) || n < 0)) {
+      return "Enter a valid non-negative price.";
+    }
+    const required = (totals.get(item_id) ?? 0) + qty;
+    if (required > item.qty) return "Some items don't have enough stock. Check quantities across all lines.";
+    totals.set(item_id, required);
+  }
+  return null;
+}

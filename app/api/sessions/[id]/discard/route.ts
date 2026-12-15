@@ -1,16 +1,14 @@
-import { handle, HttpError, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+import { handle, HttpError, requireCaller } from "@/lib/server/supabase";
+import { getSession, transition } from "@/lib/server/sessions";
 
 /** Cancel a voice bill before it is submitted: the session is marked discarded (no bill, no stock change). */
 export async function POST(req: Request, ctx: RouteContext<"/api/sessions/[id]/discard">) {
   return handle(async () => {
     const caller = await requireCaller(req);
     const { id } = await ctx.params;
-    const db = supabaseAdmin();
-    const { data: session } = await db.from("recording_sessions").select("staff_id, status").eq("id", id).maybeSingle();
-    if (!session) throw new HttpError(404, "Session not found");
-    if (session.staff_id !== caller.id && caller.role !== "owner") throw new HttpError(403, "Not your session");
+    const session = await getSession(id, caller);
     if (session.status === "submitted") throw new HttpError(409, "This bill was already saved");
-    await db.from("recording_sessions").update({ status: "discarded" }).eq("id", id);
+    await transition(id, ["uploaded", "processing", "failed", "review", "discarded"], { status: "discarded" });
     return Response.json({ ok: true });
   });
 }

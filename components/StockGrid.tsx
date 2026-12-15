@@ -1,4 +1,5 @@
 "use client";
+import { allItems } from "@/lib/inventory/pages";
 // Laptop: the whole stock database as a spreadsheet, edited in place like Excel.
 // Nothing is written to the database while editing: changed cells turn yellow, and Save (or Ctrl+S) applies
 // every change at once. Ctrl+Z / Ctrl+Y undo and redo cell edits. Same validation + database function as the
@@ -390,12 +391,12 @@ function focusCell(rowKey: string, colIndex: number) {
 
 /** Staff: same table, read-only, without cost / mechanic price (not visible to staff). */
 async function loadStaffItems(): Promise<ItemRecord[]> {
-  const { data, error } = await supabaseBrowser()
+  const data = await allItems((after, size) => supabaseBrowser()
     .from("items")
     .select("id, brand, part_number, vehicle_models, description, category, qty, min_qty, mrp, rack_location, keywords, active")
     .eq("active", true)
-    .order("brand").order("description").limit(5000);
-  if (error) throw new Error(error.message);
+    .gt("id", after).order("id").limit(size));
+  data.sort((a, b) => a.brand.localeCompare(b.brand) || a.description.localeCompare(b.description));
   return (data ?? []).map((r) => ({
     ...r, id: Number(r.id), mrp: Number(r.mrp ?? 0),
     cost_price: null, discount_pct: null, keywords: r.keywords ?? "",

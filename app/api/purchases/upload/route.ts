@@ -1,20 +1,20 @@
 import { z } from "zod";
 import { SUPPLIER_BILL_MAX_FILES, SUPPLIER_BILLS_BUCKET } from "@/lib/config";
-import { handle, HttpError, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
 const EXT: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
 };
 
 const Body = z.object({
-  files: z.array(z.object({ mime: z.string() })).min(1).max(SUPPLIER_BILL_MAX_FILES),
+  files: z.array(z.object({ mime: z.enum(Object.keys(EXT)) })).min(1).max(SUPPLIER_BILL_MAX_FILES),
 });
 
 /** Owner: get signed upload URLs for the photos / PDF of one supplier bill (direct-to-storage upload). */
 export async function POST(req: Request) {
   return handle(async () => {
     await requireCaller(req, { owner: true });
-    const { files } = Body.parse(await req.json());
+    const { files } = await readBody(req, Body);
     const db = supabaseAdmin();
     const day = new Date().toISOString().slice(0, 10);
     const batch = crypto.randomUUID();

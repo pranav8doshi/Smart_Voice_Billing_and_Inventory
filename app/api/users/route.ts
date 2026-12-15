@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { handle, HttpError, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
 const BAN_FOREVER = "876000h"; // ~100 years
 
@@ -36,7 +36,7 @@ async function findUserByEmail(db: SupabaseClient, email: string): Promise<User 
 export async function POST(req: Request) {
   return handle(async () => {
     await requireCaller(req, { owner: true });
-    const body = CreateBody.parse(await req.json());
+    const body = await readBody(req, CreateBody);
     const db = supabaseAdmin();
 
     let userId: string;
@@ -52,7 +52,9 @@ export async function POST(req: Request) {
     } else {
       const existing = /already|registered|exists/i.test(error?.message ?? "") ? await findUserByEmail(db, body.email) : null;
       if (!existing) throw new HttpError(400, error?.message ?? "Could not create user");
-      const { data: prof } = await db.from("profiles").select("role").eq("user_id", existing.id).maybeSingle();
+      const { data: prof, error: lookupError } = await db.from("profiles").select("role").eq("user_id", existing.id).maybeSingle();
+      if (lookupError) throw new HttpError(500, "Could not verify the existing account");
+      if (prof?.role === "staff") throw new HttpError(409, "Staff login already exists. Edit it in Manage Team.");
       if (prof?.role === "owner") throw new HttpError(400, "That email is the owner account");
       const { error: upErr } = await db.auth.admin.updateUserById(existing.id, {
         password: body.password,
@@ -109,7 +111,7 @@ export async function GET(req: Request) {
 export async function PATCH(req: Request) {
   return handle(async () => {
     const caller = await requireCaller(req, { owner: true });
-    const body = PatchBody.parse(await req.json());
+    const body = await readBody(req, PatchBody);
     const db = supabaseAdmin();
 
     const { data: prof } = await db.from("profiles").select("role").eq("user_id", body.user_id).maybeSingle();

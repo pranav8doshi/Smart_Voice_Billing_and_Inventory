@@ -13,10 +13,17 @@ export function buildChanges(edits: Map<number, BulkEdit>, byId: Map<number, Bul
   const errors: string[] = [];
   for (const [id, e] of edits) {
     const r = byId.get(id);
-    if (!r) continue;
+    if (!r) {
+      errors.push(`Item ${id} is no longer available. Reload stock before saving.`);
+      continue;
+    }
     const name = `${r.brand} ${r.description}`;
     if (e.count != null && e.add != null) {
       errors.push(`${name}: enter either counted or received qty, not both`);
+      continue;
+    }
+    if ([e.count, e.add, e.min].some(v => v != null && !validStockQty(v))) {
+      errors.push(`${name}: enter a non-negative whole quantity within the stock limit`);
       continue;
     }
     const c: BulkChange = { item_id: id };
@@ -34,4 +41,8 @@ export function buildChanges(edits: Map<number, BulkEdit>, byId: Map<number, Bul
     if (Object.keys(c).length > 1) list.push(c);
   }
   return { list, errors };
+}
+
+export function validStockQty(value: string) {
+  return /^\d+$/.test(value) && Number(value) <= 2_147_483_647;
 }
