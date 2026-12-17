@@ -325,17 +325,18 @@ export function useBillEditor(sessionId?: string) {
     }
     setPicker(null);
     if (targetKey) {
-      update(targetKey, { item_id: item.id, unit_price: null, disc: null, rate: null, priceText: undefined, rateText: undefined, checked: item.qty > 0 });
+      update(targetKey, { item_id: item.id, unit_price: null, disc: null, rate: null, priceText: undefined, rateText: undefined, checked: true, group: "added" });
       return targetKey;
     }
     const existing = lines.find((l) => l.item_id === item.id);
     if (existing) {
-      update(existing.key, { checked: true, qty: existing.qty + 1 });
+      if (existing.checked) update(existing.key, { qty: existing.qty + 1 });
+      else include(existing.key);
       return existing.key;
     }
     const key = `add${Date.now()}`;
     setLines((ls) => [...ls, {
-      key, item_id: item.id, qty: 1, unit_price: null, checked: item.qty > 0,
+      key, item_id: item.id, qty: 1, unit_price: null, checked: true,
       group: "added", heard_text: "", heard_key: "", english_name: "", status: "requested",
       ai_item_id: null, ai_qty: null, alternatives: [], from_alias: false,
     }]);
@@ -347,14 +348,14 @@ export function useBillEditor(sessionId?: string) {
     const alt = items.get(altId);
     if (!alt) return;
     update(line.key, {
-      item_id: altId, unit_price: null, disc: null, rate: null, priceText: undefined, rateText: undefined, checked: alt.qty > 0,
+      item_id: altId, unit_price: null, disc: null, rate: null, priceText: undefined, rateText: undefined, checked: true, group: "added",
       alternatives: line.item_id ? [line.item_id, ...line.alternatives.filter((x) => x !== altId)] : line.alternatives.filter((x) => x !== altId),
     });
   }
 
   /** Put a suggested-but-not-included line (voice: maybe / low confidence) on the bill. */
   function include(key: string) {
-    update(key, { checked: true });
+    update(key, { checked: true, group: "added" });
   }
 
   function removeLine(key: string) {

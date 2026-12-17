@@ -48,7 +48,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
           <p className="text-sm text-red-800">AI could not process this recording: {session.error}</p>
           <div className="mt-3 flex gap-2">
             <button className="btn-secondary" onClick={retry} disabled={busy || !session.audio_path}>Retry</button>
-            <button className="btn-secondary" onClick={() => setPicker({ lineKey: null })}>Add items manually</button>
+            <button className="btn-secondary" onClick={() => setPicker({ lineKey: null })}>Search parts manually</button>
           </div>
         </div>
       )}
@@ -69,19 +69,20 @@ function MobileBillView({ bill }: { bill: BillState }) {
           <ul className="space-y-2">
             {gl.map((l) => {
               const item = l.item_id ? items.get(l.item_id) : undefined;
+              const name = item ? (l.heard_text ? voiceOptionLabel(item) : itemLabel(item)) : l.english_name || l.heard_text || "Unknown part";
               const lowStock = l.checked && item && item.qty < l.qty;
               return (
                 <li key={l.key} className={`card border-l-4 ${GROUP_META[group].tone}`}>
                   <div className={`flex gap-3 ${l.checked ? "" : "opacity-70"}`}>
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">
-                        {item ? (l.heard_text ? voiceOptionLabel(item) : itemLabel(item)) : l.english_name || l.heard_text || "Unknown part"}
+                        {!l.checked && item && !processing && !submitted ? (
+                          <button type="button" className="min-h-10 text-left font-semibold text-emerald-800 underline underline-offset-2"
+                            onClick={() => include(l.key)}>{name}</button>
+                        ) : name}
                         {l.from_alias && <span className="ml-2 rounded bg-emerald-100 px-1.5 text-xs text-emerald-800">learned</span>}
                       </p>
                       {l.heard_text && <p className="truncate text-xs text-slate-500">heard: “{l.heard_text}”</p>}
-                      {!l.checked && l.item_id && (
-                        <button className="btn-primary mt-2 !min-h-10 w-full text-sm" onClick={() => include(l.key)}>＋ Add to bill</button>
-                      )}
                       {item && (
                         <p className={`text-xs ${item.qty > 0 ? "text-slate-500" : "text-red-600"}`}>
                           {stockLabel(item.qty)}
@@ -125,7 +126,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
 
       {!processing && !submitted && (
         <div className="px-4">
-          <button className="btn-secondary w-full" onClick={() => setPicker({ lineKey: null })}>+ Add item</button>
+          <button className="btn-secondary w-full" onClick={() => setPicker({ lineKey: null })}>Search parts</button>
 
           <div className="card mt-4 space-y-3">
             {dbOutdated && (

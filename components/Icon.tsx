@@ -3,6 +3,7 @@
 import type { SVGProps } from "react";
 
 const PATHS = {
+  chevronDown: "m6 9 6 6 6-6",
   menu: "M3 6h18M3 12h18M3 18h18",
   mic: "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10a7 7 0 0 0 14 0M12 17v4M8 21h8",
   keyboard: "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM7 10h.01M11 10h.01M15 10h.01M7 14h10",

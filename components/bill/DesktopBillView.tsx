@@ -42,7 +42,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
   // Keyboard shortcuts: F2 = item search, F10 / Ctrl+S = save, Ctrl+Delete = cancel bill.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector("#tablet-menu:popover-open")) return;
+      if (document.querySelector("#account-menu:popover-open, #tablet-menu:popover-open")) return;
       if (e.key === "F2") { e.preventDefault(); focusEntry(); }
       else if (e.key === "F10" || (e.ctrlKey && e.key.toLowerCase() === "s")) { e.preventDefault(); if (editable) submit(); }
       else if (e.ctrlKey && e.key === "Delete") { e.preventDefault(); cancelBill(); }
@@ -157,13 +157,13 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
       </section>
 
       {/* Item grid */}
-      <section className="bill-lines min-h-36 flex-1 overflow-auto [scrollbar-gutter:stable] rounded-lg border border-slate-300 bg-white">
+      <section className="bill-lines min-h-36 flex-1 overflow-auto rounded-lg border border-slate-300 bg-white">
         <table className="w-full min-w-[820px] table-fixed border-collapse tabular-nums">
           <thead className="sticky top-0 z-10">
             <tr>
               <th className={`${th} w-[3.5%] text-center`}>#</th>
               <th className={`${th} w-[14%] text-left`}>Part Number</th>
-              <th className={`${th} w-[20%] text-left`}>Part Name</th>
+              <th className={`${th} text-left`}>Part Name</th>
               <th className={`${th} w-[10%] text-left`}>Company</th>
               <th className={`${th} w-[6%] text-right`}>Stock</th>
               <th className={`${th} w-[6%] text-right`}>Qty</th>
@@ -171,7 +171,11 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
               <th className={`${th} w-[7%] text-right`}>Disc %</th>
               <th className={`${th} w-[9.5%] text-right`}>Net Rate</th>
               <th className={`${th} w-[11%] text-right`}>Amount</th>
-              <th className={`${th} w-[4%] text-center`}></th>
+              {editable && (
+                <th scope="col" aria-label="Remove item" className={th + " w-9 text-center"}>
+                  <Icon name="trash" size={14} className="mx-auto" />
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -281,6 +285,8 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
   onChange: (p: Partial<EditorLine>) => void; onRemove: () => void; onInclude: () => void; onAlternative: (id: number) => void; onFind: () => void;
 }) {
   const p = item ? linePricing(line, item) : null;
+  const models = item?.vehicle_models.filter(m => m !== "ALL") ?? [];
+  const partName = item ? (item.description + (models.length ? " · " + models.join("/") : "")).toUpperCase() : "";
   const low = !!item && line.checked && item.qty < line.qty;
   const tone = GROUP_META[line.group].row;
   const next = (e: React.KeyboardEvent<HTMLInputElement>, to: "rate" | "disc" | "net" | "entry") => {
@@ -292,11 +298,15 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
 
   return (
     <tr className={`${tone} ${line.checked ? "" : "opacity-60"} hover:bg-emerald-50/50`}>
-      <td className={`${td} text-center text-slate-500`}>{index + 1}</td>
+      <td className={td + " text-center text-slate-500"}>{index + 1}</td>
       <td className={`${td} font-mono text-xs`}>{item?.part_number ?? ""}</td>
       <td className={td}>
         {item ? (
-          <span className="uppercase">{item.description}{item.vehicle_models.filter((m) => m !== "ALL").length ? ` · ${item.vehicle_models.filter((m) => m !== "ALL").join("/")}` : ""}</span>
+          !line.checked && editable ? (
+            <button type="button" className="text-left font-semibold text-emerald-800 underline underline-offset-2" onClick={onInclude}>
+              {partName}
+            </button>
+          ) : <span>{partName}</span>
         ) : (
           <span className="text-red-700">Not found: “{line.heard_text || line.english_name}”</span>
         )}
@@ -347,19 +357,17 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
                 onChange={(e) => onChange(patchPrice(e.target.value))} onKeyDown={(e) => next(e, "entry")} />
             ) : money(p.price)}
           </td>
-          <td className={`${td} text-right font-semibold`}>{money(p.amount)}</td>
+          <td className={td + " text-right font-semibold"}>{money(p.amount)}</td>
         </>
       ) : (
         <td className={td} colSpan={4} />
       )}
-      <td className={`${td} text-center`}>
-        {editable && !line.checked && line.item_id && (
-          <button className="mr-1 rounded bg-emerald-700 px-1.5 text-[11px] font-semibold text-white" title="Add to bill" onClick={onInclude}>Add</button>
-        )}
-        {editable && (
-          <button className="remove-line text-slate-400 hover:text-red-600" title="Remove line" aria-label="Remove line" onClick={onRemove}>✕</button>
-        )}
-      </td>
+      {editable && (
+        <td className="border-b border-slate-200 text-center align-middle">
+          <button type="button" className="remove-line mx-auto flex size-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-600"
+            title="Remove line" aria-label="Remove line" onClick={onRemove}>×</button>
+        </td>
+      )}
     </tr>
   );
 }

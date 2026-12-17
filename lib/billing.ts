@@ -4,7 +4,7 @@ type BillLine = { item_id: number | null; qty: number; unit_price: number | null
 
 /** Different voice mentions can resolve to the same part, even at different prices. */
 export function validateBillLines(lines: BillLine[], items: ReadonlyMap<number, { qty: number; mrp: number }>) {
-  if (!lines.length) return "Tick at least one item.";
+  if (!lines.length) return "Select at least one item.";
   const totals = new Map<number, number>();
   for (const { item_id, qty, unit_price, rate, disc, rateText, priceText } of lines) {
     if (!item_id || !items.has(item_id)) return "Wait for item details to load or select the part again.";

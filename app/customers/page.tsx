@@ -142,16 +142,16 @@ export default function CustomersPage() {
           </p>
         ) : (
           <>
-            {/* Desktop / laptop table */}
-            <div className="mt-3 hidden overflow-x-auto rounded-xl border border-slate-200 bg-white lg:block">
-              <table className="w-full text-sm">
+            {/* Tablet and desktop table */}
+            <div className="mt-3 hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block">
+              <table className="w-full text-sm max-lg:[&_td]:px-2 max-lg:[&_th]:px-2 pointer-coarse:[&_button]:min-h-11">
                 <thead className="bg-slate-100 text-left text-xs text-slate-600 uppercase">
                   <tr>
-                    <th className="w-12 px-3 py-2.5 text-center">#</th>
+                    <th className="w-9 px-3 py-2.5 text-center lg:w-12">#</th>
                     <th className="px-3 py-2.5">Customer Name</th>
-                    <th className="w-40 px-3 py-2.5">Mobile Number</th>
+                    <th className="w-32 px-3 py-2.5 lg:w-40">Mobile Number</th>
                     <th className="px-3 py-2.5">Address</th>
-                    <th className="w-40 px-3 py-2.5 text-right">Previous Balance</th>
+                    <th className="w-36 px-3 py-2.5 text-right lg:w-40">Previous Balance</th>
                     <th className="w-40 px-3 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -159,9 +159,9 @@ export default function CustomersPage() {
                   {customers.map((c, idx) => (
                     <tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50/70">
                       <td className="px-3 py-2.5 text-center text-slate-400 tabular-nums">{idx + 1}</td>
-                      <td className="px-3 py-2.5 font-semibold text-slate-900">{c.name}</td>
+                      <td className="px-3 py-2.5 font-semibold text-slate-900 [overflow-wrap:anywhere]">{c.name}</td>
                       <td className="px-3 py-2.5 text-slate-700 tabular-nums">{c.phone || "—"}</td>
-                      <td className="px-3 py-2.5 text-slate-600">{c.address || "—"}</td>
+                      <td className="px-3 py-2.5 text-slate-600 [overflow-wrap:anywhere]">{c.address || "—"}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{renderBalance(c.balance)}</td>
                       <td className="px-3 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
@@ -187,8 +187,8 @@ export default function CustomersPage() {
               </table>
             </div>
 
-            {/* Mobile / tablet cards */}
-            <ul className="mt-3 space-y-2 lg:hidden">
+            {/* Phone cards */}
+            <ul className="mt-3 space-y-2 md:hidden">
               {customers.map((c) => (
                 <li key={c.id} className="card space-y-2">
                   <div className="flex items-start justify-between gap-2">

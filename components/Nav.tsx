@@ -23,16 +23,19 @@ const DESKTOP_EXTRA: NavLink[] = [
   { href: "/inventory/excel", label: "Excel import / export", icon: "table", owner: true },
 ];
 
-export function Nav() {
+function isActive(path: string, href: string) {
+  return path === href || (href !== "/" && path.startsWith(href + "/"));
+}
+
+function SidebarLinks() {
   const { profile } = useAuth();
   const path = usePathname();
   const allowed = (l: NavLink) => !l.owner || profile.role === "owner";
   const links = LINKS.filter(allowed);
   const extra = DESKTOP_EXTRA.filter(allowed);
-  const isActive = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
 
   const sideLink = (l: NavLink) => {
-    const on = isActive(l.href);
+    const on = isActive(path, l.href);
     return (
       <li key={l.href}>
         <Link href={l.href} aria-current={on ? "page" : undefined}
@@ -45,28 +48,34 @@ export function Nav() {
     );
   };
 
-  const menu = (
+  return (
     <>
-        <p className="section-title px-3 pb-2">Menu</p>
-        <ul className="space-y-0.5">{links.map(sideLink)}</ul>
-        <p className="section-title mt-6 px-3 pb-2">Shortcuts</p>
-        <ul className="space-y-0.5">{extra.map(sideLink)}</ul>
+      <p className="section-title px-3 pb-2">Menu</p>
+      <ul className="space-y-0.5">{links.map(sideLink)}</ul>
+      <p className="section-title mt-6 px-3 pb-2">Shortcuts</p>
+      <ul className="space-y-0.5">{extra.map(sideLink)}</ul>
     </>
   );
+}
+
+export function Nav() {
+  const { profile } = useAuth();
+  const path = usePathname();
+  const links = LINKS.filter(l => !l.owner || profile.role === "owner");
 
   return (
     <>
       <nav id="tablet-menu" popover="auto" aria-label="Tablet navigation"
-        className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-72 overflow-y-auto bg-white p-4 shadow-xl backdrop:bg-slate-900/35 print:hidden">
+        className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-72 overflow-y-auto overscroll-contain bg-white p-3 shadow-xl backdrop:bg-slate-900/35 print:hidden">
         <div className="mb-2 flex items-center justify-between px-3">
           <strong>Navigation</strong>
           <button type="button" popoverTarget="tablet-menu" popoverTargetAction="hide"
             className="min-h-11 px-2 text-sm font-semibold text-emerald-800">Close</button>
         </div>
-        {menu}
+        <SidebarLinks />
       </nav>
       <aside className="desktop-sidebar fixed top-14 bottom-0 left-0 z-20 hidden w-60 flex-col overflow-y-auto border-r border-slate-200 bg-white px-3 py-4 print:hidden lg:flex">
-        {menu}
+        <SidebarLinks />
         <p className="mt-auto px-3 text-xs text-slate-400">Press <kbd className="kbd">F2</kbd> on New Bill for a keyboard bill</p>
       </aside>
 
@@ -74,7 +83,7 @@ export function Nav() {
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur print:hidden md:hidden">
         <ul className="mx-auto flex max-w-xl">
           {links.map((l) => {
-            const on = isActive(l.href);
+            const on = isActive(path, l.href);
             return (
               <li key={l.href} className="flex-1">
                 <Link href={l.href} aria-current={on ? "page" : undefined}

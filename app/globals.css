@@ -53,9 +53,12 @@ body {
 }
 
 :root { --sidebar-width: 15rem; }
+.app-header:has(:popover-open) .account-chevron { transform: rotate(180deg); }
 
 /* Keep totals on screen while a long list scrolls inside the bill table. */
 main:has(.bill-grid) { padding-bottom: 0; }
+.bill-lines .remove-line { font-size: 1rem; }
+.bill-lines td:has(.remove-line) { padding-inline: 0; }
 .bill-grid > :not(.bill-lines) { flex-shrink: 0; }
 .bill-grid .bill-totals input, .bill-fields > div, .bill-fields .relative { min-width: 0; }
 .bill-fields [role="listbox"] { min-width: min(22rem, 45vw); }
@@ -79,7 +82,7 @@ main:has(.bill-grid) { padding-bottom: 0; }
   .bill-grid tbody tr.cursor-pointer { scroll-margin-top: 6rem; }
   .bill-grid :is(td, th) { padding-inline: 0.25rem; }
   .bill-grid td button { min-height: 44px; }
-  .bill-grid .remove-line { width: 100%; font-size: 1rem; }
+  .bill-grid .remove-line { width: 2rem; }
   .bill-totals > div { padding-inline: 0.625rem; }
   .bill-totals button { min-height: 44px; }
   .bill-totals > div:last-child button { min-height: 48px; font-size: 1rem; }
@@ -89,7 +92,8 @@ main:has(.bill-grid) { padding-bottom: 0; }
 
 /* Reserve the remaining viewport for parts, including on short landscape tablets. */
 @media screen and (min-width: 768px) {
-  body:has(.bill-grid) header.sticky { height: 44px; }
+  body:has(.bill-grid) .app-header { height: 44px; }
+  body:has(.bill-grid) #account-menu { top: 44px; }
   body:has(.bill-grid) .desktop-sidebar { top: 44px; }
   .bill-grid { height: calc(100dvh - 44px); font-size: 12px; line-height: 1.25; }
   .bill-grid :is(th, td, .text-xs) { font-size: 11.5px; line-height: 15px; }
