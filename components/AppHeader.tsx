@@ -19,8 +19,12 @@ export function AppHeader() {
 
   return (
     <header className="sticky top-0 z-30 h-14 border-b border-slate-200 bg-white/90 backdrop-blur print:hidden">
-      <div className="mx-auto flex h-full max-w-xl items-center justify-between gap-3 px-4 lg:max-w-none lg:px-5">
-        <Link href="/" className="flex min-w-0 items-center gap-2.5">
+      <div className="mx-auto flex h-full max-w-xl items-center justify-between gap-3 px-4 md:max-w-none lg:px-5">
+        <button type="button" popoverTarget="tablet-menu" aria-label="Open menu"
+          className="tablet-menu-trigger hidden size-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-emerald-800">
+          <Icon name="menu" size={22} />
+        </button>
+        <Link href="/" className="flex min-w-0 flex-1 items-center gap-2.5">
           <Logo size={32} />
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-[15px] font-semibold tracking-tight text-slate-900">
@@ -32,10 +36,10 @@ export function AppHeader() {
         </Link>
 
         <div className="flex items-center gap-2">
-          <div className="hidden items-center gap-2.5 sm:flex">
-            <span className="text-right leading-tight">
-              <span className="block text-sm font-medium text-slate-800">{profile.name}</span>
-              <span className="block text-xs text-slate-500">{session.user.email}</span>
+          <div className="hidden min-w-0 items-center gap-2.5 sm:flex">
+            <span className="max-w-48 truncate text-right leading-tight">
+              <span className="block truncate text-sm font-medium text-slate-800">{profile.name}</span>
+              <span className="block truncate text-xs text-slate-500">{session.user.email}</span>
             </span>
           </div>
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700 ring-1 ring-slate-200"

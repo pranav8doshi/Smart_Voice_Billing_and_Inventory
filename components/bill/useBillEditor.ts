@@ -8,6 +8,7 @@ import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
 import type { ReviewGroup, ReviewLine } from "@/lib/matching/resolve";
 import { toItemInfo, type ItemInfo } from "@/components/ItemSearch";
 import { useAuth } from "@/components/AuthProvider";
+import { customerLookupKey, customerNameKey, paymentSummary } from "@/lib/payments";
 import type { CustomerOption } from "./CustomerSearchField";
 
 export type EditorLine = {
@@ -116,13 +117,18 @@ export function useBillEditor(sessionId?: string) {
   const [session, setSession] = useState<SessionRow | null>(null);
   const [lines, setLines] = useState<EditorLine[]>([]);
   const [items, setItems] = useState<Map<number, ItemInfo>>(new Map());
-  const [payment, setPayment] = useState<PaymentMode>("cash");
+  const [payment, setMode] = useState<PaymentMode>("cash");
+  const [receivedOverride, setReceivedOverride] = useState<string | null>(null);
+  function setPayment(mode: PaymentMode) {
+    if (mode !== payment) setReceivedOverride(null);
+    setMode(mode);
+  }
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [pkgFwd, setPkgFwd] = useState("");
-  // Round off, e.g. "-0.23" (added to the bill total). Payment is automatic: cash/UPI = paid in full, credit = added to balance.
+  // Round off, e.g. "-0.23" (added to the bill total). Applied before calculating payment defaults.
   const [roundOff, setRoundOff] = useState("");
   const [prevOverride, setPrevOverride] = useState<string | null>(null); // owner-typed previous balance (null = automatic)
   // Bill number: shows the next free number; typing one overrides it (null = automatic, assigned when saving).
@@ -152,6 +158,8 @@ export function useBillEditor(sessionId?: string) {
   function resetForm() {
     setLines([]);
     setPayment("cash");
+    setReceivedOverride(null);
+    setLookup(null);
     setCustomerId(null);
     setCustomerName("");
     setCustomerPhone("");
@@ -167,26 +175,25 @@ export function useBillEditor(sessionId?: string) {
     fetchNextBillNo();
   }
 
-  // Balance is remembered together with the customer it belongs to, so editing the name/phone never shows a stale one.
-  const [balanceFor, setBalanceFor] = useState<{ key: string; value: number } | null>(null);
+  const [lookup, setLookup] = useState<{ key: number | string; customer: CustomerOption | null; failed: boolean } | null>(null);
   const custName = customerName.trim();
   const custPhone = mobileNumber(customerPhone) ?? "";
-  const custKey = customerId
-    ? `id:${customerId}`
-    : custPhone.length >= 6
-      ? `p:${custPhone.slice(-10)}`
-      : custName.length >= 2
-        ? `n:${custName.toLowerCase().replace(/\s+/g, " ")}`
-        : "";
-  const prevBalance = balanceFor && balanceFor.key === custKey ? balanceFor.value : null;
+  const target = customerLookupKey(customerId, custPhone);
+  const result = target && lookup?.key === target.value ? lookup : null;
+  const saved = result?.customer;
+  const mismatch = saved && (customerNameKey(saved.name) !== customerNameKey(custName)
+    || (saved.phone ?? "") !== customerPhone && mobileNumber(saved.phone ?? "") !== mobileNumber(customerPhone)) ? saved : null;
+  const prevBalance = !result || result.failed || mismatch ? null : Number(saved?.balance ?? 0);
+  const incompleteMobile = customerId !== null && !custPhone;
 
   function selectCustomer(c: CustomerOption) {
+    if (custPhone && custPhone !== mobileNumber(c.phone ?? "")) setReceivedOverride(null);
     setCustomerId(c.id);
     setCustomerName(c.name);
     setCustomerPhone(c.phone ?? "");
     setCustomerAddress(c.address ?? "");
     setPrevOverride(null);
-    setBalanceFor({ key: `id:${c.id}`, value: Number(c.balance ?? 0) });
+    setLookup({ key: c.id, customer: c, failed: false });
   }
 
   function clearCustomer() {
@@ -195,7 +202,8 @@ export function useBillEditor(sessionId?: string) {
     setCustomerPhone("");
     setCustomerAddress("");
     setPrevOverride(null);
-    setBalanceFor(null);
+    setLookup(null);
+    setReceivedOverride(null);
   }
 
   function onCustomerNameChange(name: string) {
@@ -207,33 +215,23 @@ export function useBillEditor(sessionId?: string) {
   function onCustomerPhoneChange(phone: string) {
     setPrevOverride(null);
     if (customerId !== null) setCustomerId(null);
+    if (custPhone && custPhone !== mobileNumber(phone)) setReceivedOverride(null);
+    setLookup(null);
     setCustomerPhone(phone);
   }
 
-  // Look up this customer's running balance once a phone or name is entered (or refresh by customerId).
   useEffect(() => {
-    if (!custKey) return;
+    const key = customerLookupKey(customerId, custPhone);
+    if (!key) return;
     const controller = new AbortController();
     const { signal } = controller;
-    if (customerId) {
-      supabaseBrowser()
-        .from("customers")
-        .select("balance")
-        .eq("id", customerId)
-        .abortSignal(signal)
-        .maybeSingle()
-        .then(({ data, error: err }) => {
-          if (!signal.aborted && !err && data) setBalanceFor({ key: `id:${customerId}`, value: Number(data.balance ?? 0) });
-        });
-      return () => controller.abort();
-    }
-    const t = window.setTimeout(() => {
-      supabaseBrowser().rpc("customer_balance", { p_name: custName || null, p_phone: custPhone.length >= 6 ? custPhone : null })
-        .abortSignal(signal)
-        .then(({ data, error: err }) => { if (!signal.aborted && !err) setBalanceFor({ key: custKey, value: Number(data) }); });
-    }, custPhone.length >= 10 ? 0 : 250);
-    return () => { controller.abort(); window.clearTimeout(t); };
-  }, [customerId, custKey, custName, custPhone]);
+    supabaseBrowser().from("customers").select("id,name,phone,address,balance")
+      .eq(key.column, key.value).abortSignal(signal).maybeSingle()
+      .then(({ data, error }) => {
+        if (!signal.aborted) setLookup({ key: key.value, customer: data, failed: !!error || (customerId !== null && !data) });
+      });
+    return () => controller.abort();
+  }, [custPhone, customerId, customerPhone]);
 
   const loadItems = useCallback(async (ids: number[]) => {
     const missing = Array.from(new Set(ids)).filter((id) => !items.has(id));
@@ -295,10 +293,12 @@ export function useBillEditor(sessionId?: string) {
   const pkgNum = isOwner ? Number(pkgFwd) || 0 : 0;
   const roundNum = Math.round((Number(roundOff) || 0) * 100) / 100;
   const grand = Math.max(0, total + pkgNum + roundNum);
-  const receivedNum = payment === "credit" ? 0 : grand;
   // Owner can type the previous balance (e.g. old udhaar from the paper book); otherwise it's looked up.
   const prevUsed = isOwner && prevOverride !== null && prevOverride !== "" ? Number(prevOverride) || 0 : prevBalance ?? 0;
-  const balanceAfter = prevUsed + grand - receivedNum;
+  const { payable, received, balanceAfter } = paymentSummary(prevUsed, grand, payment, receivedOverride);
+  const lookupMessage = mismatch ? "Confirm the saved customer or correct the mobile number."
+    : result?.failed ? "Customer lookup failed. Clear and reselect the customer."
+    : target && !result ? "Checking customer…" : "";
 
   const grouped = useMemo(() => {
     const g = new Map<EditorLine["group"], EditorLine[]>();
@@ -411,6 +411,12 @@ export function useBillEditor(sessionId?: string) {
     }
     if (total >= 1e10 || total + pkgNum + roundNum >= 1e10) return setError("Bill total exceeds the supported amount.");
     if (total + pkgNum + roundNum < 0) return setError("Bill total cannot be negative.");
+    if (lookupMessage) return setError(lookupMessage);
+    if (incompleteMobile) return setError("Update this customer's mobile number in Customers, then reselect them.");
+    if (balanceAfter === null) return setError("Enter a non-negative amount received with up to two decimal places.");
+    if ((balanceAfter !== 0 || prevUsed !== 0 || payment === "credit") && (!custName || !custPhone)) {
+      return setError("Enter the customer name and 10-digit mobile number for credit, dues or advances.");
+    }
     if (!custPhone && (customerPhone.trim() || customerId || needsMobile(payment, customerName, customerAddress))) {
       return setError(MOBILE_HINT + " Only anonymous cash or UPI bills can omit it.");
     }
@@ -418,6 +424,7 @@ export function useBillEditor(sessionId?: string) {
     const payload = {
       session_id: sessionId ?? null,
       payment_mode: payment,
+      received: Number(received),
       customer_id: customerId,
       customer_name: customerName,
       customer_phone: custPhone,
@@ -477,6 +484,7 @@ export function useBillEditor(sessionId?: string) {
     customerName, setCustomerName, customerPhone, setCustomerPhone,
     customerAddress, setCustomerAddress, pkgFwd, setPkgFwd, roundOff, setRoundOff, roundNum,
     prevOverride, setPrevOverride, prevBalance, prevUsed,
+    payable, received, setReceivedOverride, lookupMessage, mismatch, incompleteMobile,
     billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
     picker, setPicker, busy, error, showTranscript, setShowTranscript,
     billLines, total, totalQty, grand, balanceAfter,

@@ -1,8 +1,9 @@
 "use client";
+import { PaymentSummary } from "@/components/bill/PaymentSummary";
 import { needsMobile } from "@/lib/validation";
 import { Icon } from "@/components/Icon";
 import { itemLabel, rupees, stockLabel, voiceOptionLabel } from "@/lib/format";
-import { useIsDesktop } from "@/lib/useIsDesktop";
+import { useBillGrid } from "@/lib/useIsDesktop";
 import { ItemSearch, type ItemInfo } from "./ItemSearch";
 import { DesktopBillView } from "./bill/DesktopBillView";
 import { CustomerSearchField } from "./bill/CustomerSearchField";
@@ -11,14 +12,14 @@ import {
   type BillState, type EditorLine,
 } from "./bill/useBillEditor";
 
-/** Bill / voice-review screen. Phones get the touch layout; laptops get the keyboard grid (same logic). */
+/** Bill / voice-review screen. Tablets and laptops share the billing grid. */
 export function BillEditor({ sessionId }: { sessionId?: string }) {
   const bill = useBillEditor(sessionId);
-  const desktop = useIsDesktop();
+  const grid = useBillGrid();
   if (sessionId && !bill.loading && !bill.session) return <p role="alert" className="p-6">{bill.error ?? "Session not found"}</p>;
   if (bill.session?.status === "discarded") return <p className="p-6">This recording was discarded.</p>;
   if (bill.loading) return <p className="p-6 text-center">Loading…</p>;
-  return desktop ? <DesktopBillView bill={bill} /> : <MobileBillView bill={bill} />;
+  return grid ? <DesktopBillView bill={bill} /> : <MobileBillView bill={bill} />;
 }
 
 function MobileBillView({ bill }: { bill: BillState }) {
@@ -27,7 +28,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
     customerId, selectCustomer, clearCustomer, onCustomerNameChange, onCustomerPhoneChange,
     customerName, customerPhone, customerAddress, setCustomerAddress,
     pkgFwd, setPkgFwd, roundOff, setRoundOff, prevOverride, setPrevOverride,
-    prevBalance, prevUsed, billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
+    prevBalance, billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
     picker, setPicker, busy, error, showTranscript, setShowTranscript, billLines, total, grand,
     include, update, pickItem, chooseAlternative, removeLine, cancelBill, retry, submit,
   } = bill;
@@ -182,6 +183,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
 
           {/* Bill summary, same as the bottom of the printed bill */}
           <div className="card mt-4 space-y-2 text-sm">
+            <h3 className="text-xs font-semibold text-slate-500 uppercase">Bill Breakdown</h3>
             <div className="flex justify-between"><span>Gross amount</span><span>{rupees(total)}</span></div>
             {isOwner ? (
               <div className="grid grid-cols-2 gap-2">
@@ -196,7 +198,10 @@ function MobileBillView({ bill }: { bill: BillState }) {
               <input className="input !min-h-10 w-32 text-right" inputMode="decimal" value={roundOff} placeholder="0.00"
                 onChange={(e) => setRoundOff(e.target.value)} />
             </label>
-            <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold"><span>This bill</span><span>{rupees(grand)}</span></div>
+            <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold"><span>Current Bill Total</span><span>{rupees(grand)}</span></div>
+          </div>
+          <div className="card mt-4 space-y-2 text-sm">
+            <h3 className="text-xs font-semibold text-slate-500 uppercase">Payment Summary</h3>
             {isOwner ? (
               <label className="flex items-center justify-between gap-3">
                 <span>Previous balance ₹
@@ -213,7 +218,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
             ) : (prevBalance ?? 0) !== 0 && (
               <div className="flex justify-between"><span>Previous balance</span><span>{rupees(prevBalance ?? 0)}</span></div>
             )}
-            <div className="flex justify-between border-t border-slate-200 pt-2 font-bold"><span>Net amount</span><span>{rupees(prevUsed + grand)}</span></div>
+            <PaymentSummary bill={bill} />
           </div>
         </div>
       )}
@@ -231,13 +236,13 @@ function MobileBillView({ bill }: { bill: BillState }) {
       )}
 
       {!processing && !submitted && (
-        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 lg:left-60 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0 lg:left-(--sidebar-width) z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
           <div className="mx-auto max-w-xl">
             {error && <p className="mb-2 text-sm text-red-700">{error}</p>}
             <div className="flex items-center gap-2">
               <div className="flex-1">
                 <p className="text-xs text-slate-500">{billLines.length} item(s)</p>
-                <p className="text-2xl font-bold">{rupees(total)}</p>
+                <p className="text-2xl font-bold">{rupees(grand)}</p>
               </div>
               <button className="btn-secondary !px-3 text-red-700" onClick={cancelBill} disabled={busy}>Cancel bill</button>
               <button className="btn-primary min-w-32" onClick={submit} disabled={busy || billLines.length === 0}>

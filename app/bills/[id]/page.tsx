@@ -1,4 +1,5 @@
 "use client";
+import { balanceLabel, paymentSummary } from "@/lib/payments";
 import { Icon } from "@/components/Icon";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -68,7 +69,8 @@ export default function BillPage() {
   const roundOff = Number(bill.round_off ?? 0);
   const thisBill = Number(bill.total);
   const previous = Number(bill.previous_balance ?? 0);
-  const totalDue = previous + thisBill; // printed as Net Amount
+  const { payable, received, balanceAfter } = paymentSummary(previous, thisBill, bill.payment_mode, bill.received?.toString() ?? null);
+  const balance = Number(bill.balance_after ?? balanceAfter);
 
   const date = new Date(bill.bill_date ? `${bill.bill_date}T00:00:00` : bill.created_at)
     .toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -140,21 +142,26 @@ export default function BillPage() {
           <section className="grid grid-cols-2 gap-6 border-t border-slate-900 px-4 py-3">
             <div className="space-y-3">
               <p className="text-slate-600">Items: <b className="text-slate-900">{lines.length}</b> &nbsp;·&nbsp; Qty: <b className="text-slate-900">{totalQty}</b></p>
-              <div className="max-w-64 space-y-1 rounded border border-slate-400 px-3 py-2">
-                <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">Account</p>
-                <div className={line}><span>Previous Balance</span><span>{money(previous)}</span></div>
-                <div className={line}><span>This Bill</span><span>{money(thisBill)}</span></div>
-                <div className={`${line} border-t border-slate-300 pt-1 font-bold`}><span>Net Amount Due</span><span>₹ {money(totalDue)}</span></div>
+              <div className="w-full max-w-72 space-y-1">
+                <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">Bill Breakdown</p>
+                <div className={line}><span>Gross Amount</span><span>{money(gross)}</span></div>
+                {pkg !== 0 && <div className={line}><span>Pkg.&amp;Fwd.</span><span>{money(pkg)}</span></div>}
+                {scheme !== 0 && <div className={line}><span>Scheme</span><span>- {money(scheme)}</span></div>}
+                {roundOff !== 0 && <div className={line}><span>Round Off</span><span>{roundOff > 0 ? "+" : ""}{money(roundOff)}</span></div>}
+                <div className={`${line} mt-2 items-baseline rounded border-2 border-slate-900 px-3 py-2`}>
+                  <span className="text-sm font-bold uppercase">Bill Total</span>
+                  <span className="text-xl font-extrabold">₹ {money(thisBill)}</span>
+                </div>
               </div>
             </div>
-            <div className="ml-auto w-full max-w-72 space-y-1">
-              <div className={line}><span>Gross Amount</span><span>{money(gross)}</span></div>
-              {pkg !== 0 && <div className={line}><span>Pkg.&amp;Fwd.</span><span>{money(pkg)}</span></div>}
-              {scheme !== 0 && <div className={line}><span>Scheme</span><span>- {money(scheme)}</span></div>}
-              {roundOff !== 0 && <div className={line}><span>Round Off</span><span>{roundOff > 0 ? "+" : ""}{money(roundOff)}</span></div>}
-              <div className={`${line} mt-2 items-baseline rounded border-2 border-slate-900 px-3 py-2`}>
-                <span className="text-sm font-bold uppercase">Bill Total</span>
-                <span className="text-xl font-extrabold">₹ {money(thisBill)}</span>
+            <div className="ml-auto w-full max-w-72 self-start space-y-1 rounded border border-slate-400 px-3 py-2">
+              <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">Payment Summary · {bill.payment_mode}</p>
+              <div className={line}><span>Previous Balance</span><span>{money(previous)}</span></div>
+              <div className={line}><span>Current Bill Total</span><span>{money(thisBill)}</span></div>
+              <div className={line}><span>Total Payable</span><span>₹ {money(payable)}</span></div>
+              <div className={line}><span>Amount Received</span><span>₹ {money(Number(received))}</span></div>
+              <div className={[line, "border-t border-slate-300 pt-1 font-bold", balance > 0 ? "text-red-700" : "text-emerald-700"].join(" ")}>
+                <span>{balanceLabel(balance)}</span><span>₹ {money(Math.abs(balance))}</span>
               </div>
             </div>
           </section>

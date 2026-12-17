@@ -495,11 +495,35 @@ describe("bill print + customer balance (0010)", () => {
     // Pays the old balance too: received 200 → balance 0.
     await as(STAFF);
     await db.exec("set role authenticated");
-    const b3 = await bill({ payment_mode: "upi", customer_phone: "9876543210", received: 200 });
-    const bal = await db.query<{ customer_balance: string }>(`select public.customer_balance(null, '9876543210')`);
+    const b3 = await bill({ payment_mode: "upi", customer_name: "Ramesh", customer_phone: "9876543210", received: 200 });
+    const bal = await db.query<{ customer_balance: string }>(`select public.customer_balance('Ramesh', '9876543210')`);
     await db.exec("reset role");
     expect(await get(b3)).toMatchObject({ previous_balance: 100, received: 200, balance_after: 0 });
     expect(Number(bal.rows[0].customer_balance)).toBe(0);
+  });
+
+  it("matches both customer fields and carries partial payments and advances forward", async () => {
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    const customer = { payment_mode: "cash", customer_name: "Ajay Singh", customer_phone: "9898989898" };
+    const first = await bill({ ...customer, received: 40 });
+    const before = await db.query("select qty from items where id = 18");
+    for (const customer_name of ["Ajay", ""]) {
+      await expect(bill({ ...customer, customer_name })).rejects.toThrow(/Name does not match/);
+    }
+    for (const received of [-1, 2.555]) {
+      await expect(bill({ ...customer, received })).rejects.toThrow(/Invalid amount received/);
+    }
+    await expect(bill({ payment_mode: "cash", received: 120 })).rejects.toThrow(/customer name and mobile/);
+    expect((await db.query("select qty from items where id = 18")).rows).toEqual(before.rows);
+    const lookup = await db.query("select customer_balance('AJAY  Singh','9898989898') as matched, customer_balance('Ajay','9898989898') as wrong");
+    expect(lookup.rows[0]).toEqual({ matched: "60.00", wrong: "0" });
+    const second = await bill({ ...customer, customer_name: " ajay  SINGH ", received: 200 });
+    const third = await bill({ ...customer, payment_mode: "credit" });
+    await db.exec("reset role");
+    expect(await get(first)).toMatchObject({ received: 40, balance_after: 60 });
+    expect(await get(second)).toMatchObject({ previous_balance: 60, balance_after: -40 });
+    expect(await get(third)).toMatchObject({ previous_balance: -40, balance_after: 60 });
   });
 
   it("Pkg.&Fwd. and Scheme count only for the owner", async () => {
@@ -513,11 +537,11 @@ describe("bill print + customer balance (0010)", () => {
     expect(await get(o)).toMatchObject({ items_total: 100, pkg_fwd: 9, scheme: 20, total: 89, received: 89 });
   });
 
-  it("an unpaid amount needs a customer name or phone", async () => {
+  it("an unpaid amount needs a customer name and mobile", async () => {
     await db.exec("reset role");
     await as(STAFF);
     await db.exec("set role authenticated");
-    await expect(bill({ payment_mode: "cash", received: 10 })).rejects.toThrow(/customer name or phone/);
+    await expect(bill({ payment_mode: "cash", received: 10 })).rejects.toThrow(/customer name and mobile/);
     await db.exec("reset role");
   });
 });

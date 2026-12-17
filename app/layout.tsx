@@ -28,8 +28,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-dvh bg-slate-50 font-sans text-slate-900 print:bg-white">
         <AuthProvider>
           <AppHeader />
-          <main className="pb-28 lg:pb-8 lg:pl-60 print:p-0">
-            <div className="mx-auto max-w-xl lg:max-w-6xl print:max-w-none">{children}</div>
+          <main className="pb-28 md:pb-8 lg:pl-(--sidebar-width) print:p-0">
+            <div className="mx-auto max-w-xl md:max-w-6xl print:max-w-none">{children}</div>
           </main>
           <Nav />
         </AuthProvider>

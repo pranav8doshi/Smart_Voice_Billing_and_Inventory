@@ -219,7 +219,7 @@ function PreviewChanges({ preview, onCancel, onSaved }: { preview: Preview; onCa
         )}
       </div>
 
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 lg:left-60 z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0 lg:left-(--sidebar-width) z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
         <div className="mx-auto max-w-xl space-y-2">
           {plans.length > 0 && <input className="input !min-h-10" placeholder="Note (optional, e.g. supplier name)" value={note} onChange={(e) => setNote(e.target.value)} />}
           {err && <p className="text-sm text-red-700">{err}</p>}

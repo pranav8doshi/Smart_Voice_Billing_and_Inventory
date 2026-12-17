@@ -3,6 +3,7 @@ import { useSearch } from "@/lib/useSearch";
 import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { searchCatalog } from "@/lib/catalogSearch";
 import { itemLabel, rupees, stockLabel } from "@/lib/format";
 import { normalizeText } from "@/lib/text/normalize";
 import { loadRecentItems, recentSearches, rememberItem, rememberSearch } from "@/lib/recentItems";
@@ -113,7 +114,7 @@ export function toItemInfo(r: ItemInfo): ItemInfo {
 
 async function fetchItems(query: string, signal: AbortSignal) {
   const sb = supabaseBrowser();
-  const { data, error } = await sb.rpc("search_items", { q: query, lim: 15 }).abortSignal(signal);
+  const { data, error } = await searchCatalog(sb, query, signal);
   if (error) throw error;
   const list = ((data ?? []) as ItemInfo[]).map(toItemInfo);
   // Older installations may still need a separate MRP lookup.

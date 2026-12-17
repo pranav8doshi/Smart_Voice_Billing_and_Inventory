@@ -1,4 +1,6 @@
 "use client";
+import { PaymentSummary } from "@/components/bill/PaymentSummary";
+import { balanceLabel } from "@/lib/payments";
 import { needsMobile } from "@/lib/validation";
 import { Icon } from "@/components/Icon";
 // Laptop / desktop billing screen: estimate-style header, spreadsheet item grid, keyboard-first entry.
@@ -30,15 +32,17 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
     customerId, selectCustomer, clearCustomer, onCustomerNameChange, onCustomerPhoneChange,
     customerName, customerPhone, customerAddress, setCustomerAddress,
     pkgFwd, setPkgFwd, roundOff, setRoundOff, prevOverride, setPrevOverride,
-    prevBalance, prevUsed, billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
-    picker, setPicker, busy, error, showTranscript, setShowTranscript, billLines, total, totalQty, grand,
+    prevBalance, billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
+    picker, setPicker, busy, error, showTranscript, setShowTranscript, billLines, total, grand,
     include, update, pickItem, chooseAlternative, removeLine, cancelBill, retry, submit,
   } = bill;
   const editable = !processing && !submitted;
+  const balance = bill.lookupMessage ? null : bill.balanceAfter;
 
   // Keyboard shortcuts: F2 = item search, F10 / Ctrl+S = save, Ctrl+Delete = cancel bill.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector("#tablet-menu:popover-open")) return;
       if (e.key === "F2") { e.preventDefault(); focusEntry(); }
       else if (e.key === "F10" || (e.ctrlKey && e.key.toLowerCase() === "s")) { e.preventDefault(); if (editable) submit(); }
       else if (e.ctrlKey && e.key === "Delete") { e.preventDefault(); cancelBill(); }
@@ -50,20 +54,20 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
 
   // Start in the item entry box for a manual bill.
   useEffect(() => {
-    if (!sessionId) focusEntry();
+    if (!sessionId && !window.matchMedia("(pointer: coarse)").matches) focusEntry();
   }, [sessionId]);
 
-  const field = "h-8 w-full rounded border border-slate-300 bg-white px-2 text-[13px] outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100";
-  const label = "w-28 shrink-0 text-xs font-medium text-slate-600";
-  const cellIn = "h-7 w-full rounded border border-transparent bg-transparent px-1 text-right text-[13px] outline-none hover:border-slate-300 focus:border-emerald-600 focus:bg-white";
-  const th = "border-b border-r border-slate-300 bg-slate-100 px-2 py-1.5 text-left text-xs font-semibold text-slate-600 last:border-r-0";
-  const td = "border-b border-r border-slate-200 px-1.5 py-0.5 align-middle last:border-r-0";
+  const field = "min-w-0 h-8 w-full rounded border border-slate-300 bg-white px-2 text-[13px] outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100";
+  const label = "w-14 shrink-0 text-xs font-medium text-slate-600";
+  const cellIn = "h-7 w-full rounded border border-transparent bg-transparent px-0 text-right text-[13px] outline-none hover:border-slate-300 focus:border-emerald-600 focus:bg-white";
+  const th = "border-b border-r border-slate-300 bg-slate-100 px-1.5 py-1.5 text-xs font-semibold text-slate-600 last:border-r-0";
+  const td = "border-b border-r border-slate-200 px-1.5 py-0.5 align-middle [overflow-wrap:anywhere] last:border-r-0";
 
   return (
-    <div className="flex min-h-[calc(100dvh-4rem)] flex-col gap-3 p-4 text-[13px]">
+    <div className="bill-grid flex h-[calc(100dvh-3.5rem)] flex-col gap-1 px-3 py-1 text-[13px]">
       {/* Title bar */}
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold">{sessionId ? "Voice bill — review" : "New Bill"}</h1>
+        <h1 className="text-base leading-5 font-bold">{sessionId ? "Voice bill — review" : "New Bill"}</h1>
         <p className="text-xs text-slate-500">
           <kbd className="kbd">F2</kbd> add item · <kbd className="kbd">Enter</kbd> next · <kbd className="kbd">F10</kbd>/<kbd className="kbd">Ctrl+S</kbd> save · <kbd className="kbd">Ctrl+Del</kbd> cancel
         </p>
@@ -88,44 +92,27 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
       )}
       {submitted && <p className="rounded border border-slate-200 bg-white px-3 py-2">This recording was already billed.</p>}
 
-      {/* Header: bill (left) and customer (right) */}
-      <section className="grid grid-cols-2 gap-6 rounded-lg border border-slate-300 bg-white p-3">
-        <div className="space-y-2">
+      <section className="bill-fields grid grid-cols-[1fr_1.4fr_1fr] gap-x-4 rounded-lg border border-slate-300 bg-white px-2 py-1">
+        <div className="space-y-1">
           <div className="flex items-center gap-2">
             <span className={label}>Bill No</span>
-            <input className={`${field} max-w-48`} inputMode="numeric" value={billNo ?? ""} placeholder={suggestedBillNo}
+            <input className={`${field}`} inputMode="numeric" value={billNo ?? ""} placeholder={suggestedBillNo}
               onChange={(e) => setBillNo(e.target.value)} />
           </div>
           <div className="flex items-center gap-2">
             <span className={label}>Date</span>
-            <input className={`${field} max-w-48`} type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} />
+            <input className={`${field}`} type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} />
           </div>
-          <div className="flex items-center gap-2">
-            <span className={label}>Bill Type</span>
-            <select className={`${field} max-w-48 uppercase`} value={payment} onChange={(e) => setPayment(e.target.value as typeof payment)}>
-              <option value="cash">Cash</option>
-              <option value="upi">UPI</option>
-              <option value="credit">Credit</option>
-            </select>
-          </div>
-          {session?.transcript && (
-            <div>
-              <button className="text-xs text-slate-500 underline" onClick={() => setShowTranscript((v) => !v)}>
-                {showTranscript ? "Hide" : "Show"} what was heard
-              </button>
-              {showTranscript && <p className="mt-1 max-h-24 overflow-y-auto rounded bg-slate-50 p-2 text-xs whitespace-pre-wrap">{session.transcript}</p>}
-            </div>
-          )}
         </div>
-        <div className="space-y-2">
+        <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <span className={label}>Customer Name</span>
+            <span className={label}>Customer</span>
             <CustomerSearchField
               className={field}
               value={customerName}
               selectedCustomerId={customerId}
               disabled={!editable}
-              placeholder="Search name or phone"
+              placeholder="Name or phone"
               onChangeName={onCustomerNameChange}
               onSelectCustomer={selectCustomer}
               onClearCustomer={clearCustomer}
@@ -139,34 +126,52 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
               value={customerPhone}
               selectedCustomerId={customerId}
               disabled={!editable}
-              placeholder={needsMobile(payment, customerName, customerAddress) ? "10-digit mobile required" : "Search mobile (optional)"}
+              placeholder={needsMobile(payment, customerName, customerAddress) ? "10-digit mobile" : "Mobile (optional)"}
               onChangeName={onCustomerPhoneChange}
               onSelectCustomer={selectCustomer}
             />
           </div>
-          <div className="flex items-start gap-2">
-            <span className={`${label} pt-1.5`}>Address</span>
-            <textarea className={`${field} h-14 resize-none py-1`} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className={label}>Bill Type</span>
+            <select className={`${field} uppercase`} value={payment} onChange={(e) => setPayment(e.target.value as typeof payment)}>
+              <option value="cash">Cash</option>
+              <option value="upi">UPI</option>
+              <option value="credit">Credit</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={label}>Address</span>
+            <textarea className={`${field} resize-none py-1`} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} />
           </div>
         </div>
+          {session?.transcript && (
+            <div className="col-span-full">
+              <button className="text-xs text-slate-500 underline" onClick={() => setShowTranscript((v) => !v)}>
+                {showTranscript ? "Hide" : "Show"} what was heard
+              </button>
+              {showTranscript && <p className="mt-1 max-h-24 overflow-y-auto rounded bg-slate-50 p-2 text-xs whitespace-pre-wrap">{session.transcript}</p>}
+            </div>
+          )}
       </section>
 
       {/* Item grid */}
-      <section className="min-h-64 flex-1 overflow-auto rounded-lg border border-slate-300 bg-white">
-        <table className="w-full border-collapse">
+      <section className="bill-lines min-h-36 flex-1 overflow-auto [scrollbar-gutter:stable] rounded-lg border border-slate-300 bg-white">
+        <table className="w-full min-w-[820px] table-fixed border-collapse tabular-nums">
           <thead className="sticky top-0 z-10">
             <tr>
-              <th data-billcol className={`${th} w-8 text-center`}>#</th>
-              <th data-billcol className={`${th} w-40`}>Part Number</th>
-              <th data-billcol className={th}>Part Name</th>
-              <th data-billcol className={`${th} w-28`}>Company</th>
-              <th data-billcol className={`${th} w-16 text-right`}>Stock</th>
-              <th data-billcol className={`${th} w-20 text-right`}>Qty</th>
-              <th data-billcol className={`${th} w-24 text-right`}>Rate</th>
-              <th data-billcol className={`${th} w-20 text-right`}>Disc %</th>
-              <th data-billcol className={`${th} w-24 text-right`}>Net Rate</th>
-              <th data-billcol className={`${th} w-28 text-right`}>Amount</th>
-              <th className={`${th} w-14`} />
+              <th className={`${th} w-[3.5%] text-center`}>#</th>
+              <th className={`${th} w-[14%] text-left`}>Part Number</th>
+              <th className={`${th} w-[20%] text-left`}>Part Name</th>
+              <th className={`${th} w-[10%] text-left`}>Company</th>
+              <th className={`${th} w-[6%] text-right`}>Stock</th>
+              <th className={`${th} w-[6%] text-right`}>Qty</th>
+              <th className={`${th} w-[9%] text-right`}>Rate</th>
+              <th className={`${th} w-[7%] text-right`}>Disc %</th>
+              <th className={`${th} w-[9.5%] text-right`}>Net Rate</th>
+              <th className={`${th} w-[11%] text-right`}>Amount</th>
+              <th className={`${th} w-[4%] text-center`}></th>
             </tr>
           </thead>
           <tbody>
@@ -177,34 +182,38 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
                 editable={editable} isOwner={isOwner} onChange={(p) => update(l.key, p)} />
             ))}
             {editable && (
-              <tr className="bg-emerald-50/40">
-                <td className={`${td} text-center text-slate-400`}>▸</td>
-                <td className={td} colSpan={10}>
-                  <ItemEntry onPick={(it) => {
-                    const key = pickItem(it, null);
-                    focusCell(key, "qty");
-                  }} />
-                </td>
-              </tr>
+              <ItemEntry td={td} onPick={(it) => {
+                const key = pickItem(it, null);
+                focusCell(key, "qty");
+              }} />
             )}
           </tbody>
         </table>
         {lines.length === 0 && (
-          <p className="p-6 text-center text-slate-400">Type a part number or part name in the green row and press Enter.</p>
+          <p className="py-2 text-center text-slate-400">Type a part number or part name in the green row and press Enter.</p>
         )}
       </section>
 
-      {/* Bottom: totals, balance details, other details, net amount */}
-      <section className="grid grid-cols-[1fr_1.2fr_1.2fr_1fr] gap-3">
-        <div className="space-y-1 rounded-lg border border-slate-300 bg-white p-3">
-          <p className="text-xs font-semibold text-slate-500 uppercase">Items</p>
-          <p className="flex justify-between"><span>Lines</span><b>{billLines.length}</b></p>
-          <p className="flex justify-between"><span>Total Qty</span><b>{totalQty}</b></p>
-          {!isOwner && <p className="pt-2 text-xs text-slate-500">Prices are set by the owner.</p>}
+      <section className="bill-totals grid grid-cols-[1fr_1.25fr_1fr] gap-2">
+        <div className="space-y-1 rounded-lg border border-slate-300 bg-white px-2 py-1">
+          <p className="text-xs font-semibold text-slate-500 uppercase">Bill Breakdown</p>
+          <div className="flex justify-between"><span>Gross Amount</span><span className="text-right">{money(total)}</span></div>
+          <div className="flex items-center justify-between gap-2">
+            <span>Pkg.&amp;Fwd.</span>
+            {isOwner ? (
+              <input className={`${field} max-w-28 text-right`} inputMode="decimal" value={pkgFwd} placeholder="0"
+                onChange={(e) => setPkgFwd(e.target.value)} />
+            ) : <span className="text-right">{money(0)}</span>}
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span>Round Off</span>
+            <input className={`${field} max-w-28 text-right`} inputMode="decimal" value={roundOff} placeholder="0.00"
+              onChange={(e) => setRoundOff(e.target.value)} />
+          </div>
         </div>
 
-        <div className="space-y-1.5 rounded-lg border border-slate-300 bg-white p-3">
-          <p className="text-xs font-semibold text-slate-500 uppercase">Balance Details</p>
+        <div className="space-y-1 rounded-lg border border-slate-300 bg-white px-2 py-1">
+          <p className="text-xs font-semibold text-slate-500 uppercase">Payment Summary</p>
           <div className="flex items-center justify-between gap-2">
             <span>Previous Balance
               {isOwner && prevOverride !== null && prevBalance != null && Number(prevOverride) !== prevBalance && (
@@ -212,40 +221,32 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
               )}
             </span>
             {isOwner ? (
-              <input className={`${field} w-32 text-right`} inputMode="decimal" placeholder="0"
+              <input className={`${field} max-w-28 text-right`} inputMode="decimal" placeholder="0"
                 value={prevOverride ?? (prevBalance ? String(prevBalance) : "")}
                 onChange={(e) => setPrevOverride(e.target.value)} />
-            ) : <span className="w-32 text-right">{money(prevBalance ?? 0)}</span>}
+            ) : <span className="text-right">{money(prevBalance ?? 0)}</span>}
           </div>
-          <div className="flex justify-between"><span>This Bill Amount</span><span className="w-32 text-right">{money(grand)}</span></div>
-          <div className="flex justify-between border-t border-slate-200 pt-1 font-bold"><span>Net Amount</span><span className="w-32 text-right">{money(prevUsed + grand)}</span></div>
+          <PaymentSummary bill={bill} showBalance={!!sessionId} />
         </div>
 
-        <div className="space-y-1.5 rounded-lg border border-slate-300 bg-white p-3">
-          <p className="text-xs font-semibold text-slate-500 uppercase">Other Details</p>
-          <div className="flex justify-between"><span>Gross Amount</span><span className="w-32 text-right">{money(total)}</span></div>
-          <div className="flex items-center justify-between gap-2">
-            <span>Pkg.&amp;Fwd.</span>
-            {isOwner ? (
-              <input className={`${field} w-32 text-right`} inputMode="decimal" value={pkgFwd} placeholder="0"
-                onChange={(e) => setPkgFwd(e.target.value)} />
-            ) : <span className="w-32 text-right">{money(0)}</span>}
+        <div className="flex flex-col justify-between rounded-lg border-2 border-emerald-700 bg-white px-2 py-1 tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-x-1">
+            <p className="text-xs font-semibold text-slate-500">Current Bill Total</p>
+            <p className="ml-auto text-xl font-extrabold">₹ {money(grand)}</p>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span>Round Off <span className="text-[11px] text-slate-500">(e.g. -0.23)</span></span>
-            <input className={`${field} w-32 text-right`} inputMode="decimal" value={roundOff} placeholder="0.00"
-              onChange={(e) => setRoundOff(e.target.value)} />
-          </div>
-        </div>
-
-        <div className="flex flex-col justify-between rounded-lg border-2 border-emerald-700 bg-white p-3">
-          <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase">This Bill Amount</p>
-            <p className="text-right text-3xl font-extrabold">₹ {money(grand)}</p>
-          </div>
+          {!sessionId && (
+            <div aria-live="polite" className="flex flex-wrap items-center justify-between gap-x-1 border-t border-slate-200">
+              <p className="text-xs font-semibold text-slate-500">
+                {balance === null ? "Balance Due" : balanceLabel(balance)}
+              </p>
+              <p className={['ml-auto text-lg font-bold', balance === null ? "text-slate-400" : balance > 0 ? "text-red-700" : "text-emerald-700"].join(" ")}>
+                {balance === null ? "—" : "₹ " + money(Math.abs(balance))}
+              </p>
+            </div>
+          )}
           {error && <p className="text-xs text-red-700">{error}</p>}
           {editable && (
-            <div className="mt-2 flex gap-2">
+            <div className="mt-1 flex gap-2">
               <button className="h-10 flex-1 rounded-lg border border-slate-300 bg-white font-medium text-red-700 hover:bg-red-50" onClick={cancelBill} disabled={busy}>
                 Cancel
               </button>
@@ -301,7 +302,7 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
         )}
         {line.heard_text && item && <span className="ml-2 text-[11px] text-slate-400">heard “{line.heard_text}”</span>}
         {editable && (
-          <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
+          <span className="inline-flex max-w-full flex-wrap gap-1 align-middle">
             {line.alternatives.filter((a) => a !== line.item_id).slice(0, 3).map((a) => {
               const alt = bill.items.get(a);
               return alt ? (
@@ -356,7 +357,7 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
           <button className="mr-1 rounded bg-emerald-700 px-1.5 text-[11px] font-semibold text-white" title="Add to bill" onClick={onInclude}>Add</button>
         )}
         {editable && (
-          <button className="text-slate-400 hover:text-red-600" title="Remove line" aria-label="Remove line" onClick={onRemove}>✕</button>
+          <button className="remove-line text-slate-400 hover:text-red-600" title="Remove line" aria-label="Remove line" onClick={onRemove}>✕</button>
         )}
       </td>
     </tr>
@@ -367,28 +368,12 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
  * The green entry row: type a part code or name; ↑/↓ to choose, Enter to add.
  * An exact part-code match is first, so typing the code + Enter adds it straight away.
  */
-/** Grid column widths (px) from # to Amount, measured from the header, and how far the grid starts left of the entry box. */
-function measureColumns(box: HTMLElement | null): { offset: number; widths: number[] } | null {
-  const ths = Array.from(document.querySelectorAll<HTMLElement>("th[data-billcol]"));
-  if (!box || ths.length === 0) return null;
-  const offset = ths[0].getBoundingClientRect().left - box.getBoundingClientRect().left; // negative: # is left of the box
-  return { offset, widths: ths.map((th) => th.getBoundingClientRect().width) };
-}
-
-function ItemEntry({ onPick }: { onPick: (item: ItemInfo) => void }) {
+function ItemEntry({ td, onPick }: { td: string; onPick: (item: ItemInfo) => void }) {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   const [recent, setRecent] = useState<{ label: string; items: ItemInfo[] }>({ label: "", items: [] });
-  const [cols, setCols] = useState<{ offset: number; widths: number[] } | null>(null); // dropdown columns = grid columns
-  const boxRef = useRef<HTMLDivElement>(null);
-
-  // Keep the dropdown columns lined up with the grid when the window is resized.
-  useEffect(() => {
-    const onResize = () => setCols(measureColumns(boxRef.current));
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+  const highlighted = useRef<HTMLTableRowElement>(null);
 
   const { rows, searching, error } = useItemSearch(q, open);
   const shown = !open ? [] : searching ? rows : q.trim() === "" ? recent.items : [];
@@ -402,62 +387,64 @@ function ItemEntry({ onPick }: { onPick: (item: ItemInfo) => void }) {
     setOpen(false);
   }
 
-  const template = cols ? cols.widths.map((w) => `${w}px`).join(" ") : "2rem 10rem 1fr 7rem 4rem 5rem 6rem 5rem 6rem 7rem";
-  const width = cols ? cols.widths.reduce((sum, w) => sum + w, 0) : undefined;
-  const cell = "truncate px-1.5";
+  const activeId = shown[active]?.id;
+  useEffect(() => {
+    highlighted.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeId, active]);
 
+  // Reuse the invoice table so suggestions and billed items share every column and scrollbar.
+  const cell = td + " !py-1.5";
   return (
-    <div className="relative" ref={boxRef}>
-      <input id="bill-item-entry" autoComplete="off"
-        className="h-8 w-full rounded border border-emerald-400 bg-white px-2 text-[13px] outline-none focus:ring-2 focus:ring-emerald-200"
-        placeholder="Type part number or part name…  (↑ ↓ to choose, Enter to add)"
-        value={q}
-        onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(0); }}
-        onFocus={() => {
-          setOpen(true);
-          setActive(0);
-          setCols(measureColumns(boxRef.current));
-          loadRecentItems().then(setRecent);
-        }}
-        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, Math.max(0, shown.length - 1))); }
-          else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-          else if (e.key === "Enter") { e.preventDefault(); choose(shown[active]); }
-          else if (e.key === "Escape") { setOpen(false); setQ(""); }
-        }} />
-      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
-      {shown.length > 0 && (
-        <ul className="absolute top-9 left-0 z-30 max-h-80 overflow-y-auto rounded-lg border border-slate-300 bg-white shadow-xl"
-          style={{ width: width ?? "100%", left: cols ? cols.offset : 0 }}>
-          {q.trim() === "" && <li className="px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{recent.label}</li>}
-          {shown.map((r, i) => {
-            const models = r.vehicle_models.filter((m) => m !== "ALL");
-            const rate = Number(r.mrp ?? 0);
-            const disc = 0; // no discount until the owner types one on the bill line
-            return (
-              <li key={r.id}>
-                <button
-                  className={`grid w-full items-center py-1.5 text-left text-[13px] ${i === active ? "bg-emerald-100" : "hover:bg-slate-50"}`}
-                  style={{ gridTemplateColumns: template }}
-                  onMouseDown={(e) => { e.preventDefault(); choose(r); }}
-                  onMouseEnter={() => setActive(i)}>
-                  <span className="text-center text-xs text-slate-400">{i + 1}</span>
-                  <span className={`${cell} font-mono text-xs`}>{r.part_number ?? ""}</span>
-                  <span className={`${cell} uppercase`}>{r.description}{models.length ? ` · ${models.join("/")}` : ""}</span>
-                  <span className={`${cell} text-xs uppercase text-slate-500`}>{r.brand}</span>
-                  <span className={`${cell} text-right text-xs ${r.qty > 0 ? "text-slate-600" : "font-semibold text-red-600"}`}>{r.qty > 0 ? r.qty : "Out"}</span>
-                  <span className={cell} />
-                  <span className={`${cell} text-right`}>{money(rate)}</span>
-                  <span className={`${cell} text-right text-slate-500`}>{disc ? money(disc) : "—"}</span>
-                  <span className={`${cell} text-right font-semibold`}>{money(rate)}</span>
-                  <span className={cell} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+    <>
+      <tr className="sticky top-7 z-[5] bg-emerald-50">
+        <td className={td + " text-center text-slate-400"}>▸</td>
+        <td className={td} colSpan={10}>
+          <input id="bill-item-entry" autoComplete="off" aria-label="Search parts" enterKeyHint="search"
+            className="h-8 w-full rounded border border-emerald-400 bg-white px-2 text-[13px] outline-none focus:ring-2 focus:ring-emerald-200"
+            placeholder="Search part number, name, company or model"
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(0); }}
+            onFocus={() => {
+              setOpen(true);
+              setActive(0);
+              loadRecentItems().then(setRecent);
+            }}
+            onBlur={() => setOpen(false)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, Math.max(0, shown.length - 1))); }
+              else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+              else if (e.key === "Enter") { e.preventDefault(); choose(shown[active]); }
+              else if (e.key === "Escape") { setOpen(false); setQ(""); }
+            }} />
+          {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+        </td>
+      </tr>
+      {shown.length > 0 && !q.trim() && (
+        <tr><td colSpan={11} className="px-3 py-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{recent.label}</td></tr>
       )}
-    </div>
+      {shown.map((r, i) => {
+        const models = r.vehicle_models.filter(m => m !== "ALL");
+        const rate = money(Number(r.mrp ?? 0));
+        return (
+          <tr key={r.id} ref={i === active ? highlighted : null}
+            className={"cursor-pointer scroll-mt-20 " + (i === active ? "bg-emerald-100" : "hover:bg-slate-50")}
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => choose(r)}
+            onMouseMove={() => setActive(i)}>
+            <td className={cell + " text-center text-xs text-slate-400"}>{i + 1}</td>
+            <td className={cell + " font-mono text-xs"}>{r.part_number}</td>
+            <td className={cell + " uppercase"}>{r.description}{models.length ? " · " + models.join("/") : ""}</td>
+            <td className={cell + " text-xs uppercase text-slate-500"}>{r.brand}</td>
+            <td className={cell + " text-right " + (r.qty > 0 ? "text-slate-600" : "font-semibold text-red-600")}>{r.qty > 0 ? r.qty : "Out"}</td>
+            <td className={cell} />
+            <td className={cell + " text-right"}>{rate}</td>
+            <td className={cell + " text-right text-slate-500"}>—</td>
+            <td className={cell + " text-right font-semibold"}>{rate}</td>
+            <td className={cell} />
+            <td className={cell} />
+          </tr>
+        );
+      })}
+    </>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { buyingPrice } from "@/lib/payments";
 import { validAmount } from "@/lib/validation";
 import { validStockQty } from "@/lib/inventory/bulk";
 import { useEffect, useMemo, useState } from "react";
@@ -151,7 +152,11 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
     </label>
   );
   const money = (k: keyof FullItem, label: string) =>
-    text(k, label, { inputMode: "decimal", onChange: (e) => set(k, e.target.value) });
+    text(k, label, { inputMode: "decimal", onChange: (e) => {
+      const next = { ...form, [k]: e.target.value };
+      if (k === "mrp" || k === "discount_pct") next.cost_price = buyingPrice(next.mrp, next.discount_pct);
+      setForm(next);
+    } });
 
   return (
     <div className="space-y-3">
@@ -209,8 +214,8 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
 
       <div className="grid grid-cols-2 gap-2">
         {money("mrp", "MRP ₹ *")}
-        {money("cost_price", "Cost / buying price ₹")}
-        {money("discount_pct", "Discount %")}
+        <div className="lg:col-start-1 lg:row-start-2">{money("discount_pct", "Discount %")}</div>
+        <div className="lg:col-start-2 lg:row-start-1">{money("cost_price", "Cost Price ₹")}</div>
         {text("min_qty", "Reorder at (min qty)", { inputMode: "numeric", onChange: (e) => set("min_qty", e.target.value) })}
       </div>
       {!form.id && !hideOpeningQty && text("opening_qty", "Opening stock (qty on shelf now)", {

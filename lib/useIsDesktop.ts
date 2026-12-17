@@ -1,15 +1,16 @@
 "use client";
 import { useSyncExternalStore } from "react";
 
-const QUERY = "(min-width: 1024px)"; // Tailwind `lg` — laptops and desktops
-
-function subscribe(cb: () => void) {
-  const mq = window.matchMedia(QUERY);
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
+function mediaHook(query: string) {
+  function subscribe(cb: () => void) {
+    const mq = window.matchMedia(query);
+    mq.addEventListener("change", cb);
+    return () => mq.removeEventListener("change", cb);
+  }
+  return function useMedia() {
+    return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
+  };
 }
 
-/** True on laptop/desktop screens (≥1024 px wide). Phones and small tablets get the touch layout. */
-export function useIsDesktop(): boolean {
-  return useSyncExternalStore(subscribe, () => window.matchMedia(QUERY).matches, () => false);
-}
+export const useIsDesktop = mediaHook("(min-width: 1024px)");
+export const useBillGrid = mediaHook("(min-width: 768px)");
