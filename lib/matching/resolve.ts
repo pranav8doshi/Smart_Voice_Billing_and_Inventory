@@ -82,12 +82,14 @@ export function resolveMentions(
       alternatives = alternatives.filter((a) => a !== item_id);
     }
 
-    const best = ranked[0];
-    const strong = best && (best.exactCode || best.hits >= 2 || best.brandHit || best.modelHits > 0 || best.sideHits > 0);
-    const tied = best && ranked[1]?.score === best.score;
+    const compatible = ranked.filter(r => !conflicts(r.item.id));
+    const best = compatible[0];
+    const strong = best && (best.exactCode || best.hits >= 2 || best.brandHit || best.modelHits > 0 || best.sideHits > 0 || best.approximate);
+    const tied = best && compatible[1]?.score === best.score;
     // Never auto-charge a local correction. Keep the model's original suggestion available.
-    const explicit = !!(m.brand.trim() || m.vehicle_model.trim() || best?.exactCode || best?.sideHits);
-    if (strong && best.item.id !== item_id && !conflicts(best.item.id)
+    const explicit = !!(m.brand.trim() || m.vehicle_model.trim() || best?.exactCode || best?.sideHits
+      || (best?.approximate && best.modelHits && item_id && conflicts(item_id)));
+    if (strong && best.item.id !== item_id
         && (!item_id || (!tied && explicit && (best.exactCode || source !== "alias")))) {
       if (item_id) alternatives.unshift(item_id);
       item_id = best.item.id;
@@ -102,8 +104,9 @@ export function resolveMentions(
       const siblings = siblingIndex.get(siblingKey(catalog.get(item_id)!)) ?? [];
       if (siblings.length > 1 && confidence === "high") confidence = "medium";
       const uncertain = tied || (strong && best.item.id !== item_id);
-      if (conflicts(item_id) || uncertain || m.qty === 0) confidence = "low";
-      const suggestions = ranked.slice(0, 5).filter(r => r.score >= best.score - 5).map(r => r.item.id);
+      const approximate = compatible.find(r => r.item.id === item_id)?.approximate;
+      if (approximate || conflicts(item_id) || uncertain || m.qty === 0) confidence = "low";
+      const suggestions = compatible.slice(0, 5).filter(r => r.score >= best.score - 5).map(r => r.item.id);
       alternatives = [...new Set([...suggestions, ...alternatives, ...siblings])].filter(id => id !== item_id);
     }
 

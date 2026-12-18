@@ -1,5 +1,6 @@
 import type { CatalogLine } from "@/lib/ai/prompt";
 import { normalizeText } from "@/lib/text/normalize";
+import { voiceWordMatcher } from "./voiceWords";
 
 // Keep the voice dictionary separate from stored item names and learned alias keys.
 const terms: Record<string, string> = {
@@ -9,6 +10,9 @@ const terms: Record<string, string> = {
   "यूनिकॉर्न": "unicorn",
   "एक्टिवा": "activa", "पल्सर": "pulsar",
   "स्प्लेंडर": "splendor",
+  "प्लेजर": "pleasure", "प्लेज़र": "pleasure",
+  "एक्सीलेटर": "accelerator", "एक्सिलरेटर": "accelerator", "एक्सेलरेटर": "accelerator",
+  "शू": "shoe", "लेफ्ट": "left", "राइट": "right",
   "फ्रंट": "front", "रियर": "rear",
   "हैंडल": "handle", "रबर": "rubber",
   "व्हील": "wheel", "हेंडल": "handle",
@@ -42,11 +46,20 @@ export function voiceIndex<T extends Part>(catalog: T[]) {
   const byId = new Map(entries.map(e => [e.item.id, e]));
   const brands = new Set(entries.flatMap(e => e.brand));
   const models = new Set(entries.flatMap(e => e.models));
+  const correct = voiceWordMatcher(new Set([...brands, ...models, ...entries.flatMap(e => e.part)]));
 
   return (heard: string, name = "", brand = "", model = "") => {
-    const spoken = words(heard);
-    const namedBrand = words(brand);
-    const namedModel = words(model);
+    const corrections = new Set<string>();
+    function corrected(text: string) {
+      return [...new Set(words(text).map(token => {
+        const match = correct(token);
+        if (match !== token) corrections.add(match);
+        return match;
+      }))];
+    }
+    const spoken = corrected(heard);
+    const namedBrand = corrected(brand);
+    const namedModel = corrected(model);
     const spokenBrands = spoken.filter(w => brands.has(w) && !models.has(w));
     const spokenModels = spoken.filter(w => models.has(w) && (!brands.has(w) || spokenBrands.length > 0)
       && (/[a-z]/.test(w) || /^\d{3}$/.test(w)));
@@ -54,7 +67,9 @@ export function voiceIndex<T extends Part>(catalog: T[]) {
       ? namedBrand : spokenBrands.length ? spokenBrands : namedBrand;
     const modelHints = spokenModels.some(w => !/^(bs\d+|\d+)$/.test(w))
       ? spokenModels : [...new Set([...namedModel, ...spokenModels])];
-    const partName = words(name);
+    const spokenSizes = spokenModels.filter(w => /^\d{3}$/.test(w));
+    const sizes = spokenSizes.length ? spokenSizes : namedModel.filter(w => /^\d{3}$/.test(w));
+    const partName = corrected(name);
     const query = [...new Set([...spoken, ...partName])];
     const codes = normalizeText(heard).split(/[^a-z0-9]+/).filter(Boolean);
     const possibleCodes = new Set<string>();
@@ -65,6 +80,8 @@ export function voiceIndex<T extends Part>(catalog: T[]) {
         if (code.length >= 4 && /\d/.test(code)) possibleCodes.add(code);
       }
     }
+    // A long mixed alphanumeric code is a specific SKU, never a spelling hint.
+    const hasSpokenCode = codes.some(t => t.length >= 7 && /[a-z]/.test(t) && /\d{4}/.test(t) && !models.has(t));
     const has = (w: string) => query.some(t => matches(t, w));
     const ranked = [];
     for (const entry of entries) {
@@ -77,19 +94,21 @@ export function voiceIndex<T extends Part>(catalog: T[]) {
       const sideHits = part.filter(w => position.has(w) && has(w)).length;
       const missing = part.filter(w => !has(w)).length;
       const spokenHits = part.filter(w => spoken.some(t => matches(t, w))).length;
+      const approximate = !exactCode && [part, entry.brand, entry.models].some(tags => tags.some(t => corrections.has(t)));
       const score = (exactCode ? 100 : 0) + spokenHits * 2 + hits * 5 + sideHits * 4 + (brandHit ? 4 : 0)
+        - (approximate ? 1 : 0)
         + modelHits * 3 - Math.min(3, missing);
-      ranked.push({ item, score, exactCode, hits, brandHit, modelHits, sideHits });
+      ranked.push({ item, score, exactCode, hits, brandHit, modelHits, sideHits, approximate });
     }
     ranked.sort((a, b) => b.score - a.score);
     function conflicts(id: number) {
       const entry = byId.get(id);
       if (!entry) return true;
+      if (hasSpokenCode && !possibleCodes.has(entry.code)) return true;
       if (brandHints.length && !brandHints.some(w => entry.brand.includes(w))) return true;
       if (modelHints.length && entry.models.length) {
         const family = modelHints.filter(w => !/^(bs\d+|\d+)$/.test(w));
         if (!(family.length ? family : modelHints).some(w => entry.models.includes(w))) return true;
-        const sizes = modelHints.filter(w => /^\d{3}$/.test(w));
         if (sizes.length && entry.models.some(w => /^\d{3}$/.test(w)) && !sizes.some(w => entry.models.includes(w))) return true;
       }
       const required = partName.filter(w => !position.has(w) && !brandHints.includes(w) && !modelHints.includes(w));
@@ -97,7 +116,7 @@ export function voiceIndex<T extends Part>(catalog: T[]) {
           && required.filter(w => entry.part.some(t => matches(t, w))).length <= required.length / 2) return true;
       for (const [a, b] of [["front", "rear"], ["left", "right"], ["bs4", "bs6"]]) {
         const tags = [...entry.part, ...entry.models];
-        const hints = [...query, ...modelHints];
+        const hints = spoken.includes(a) || spoken.includes(b) ? spoken : [...partName, ...namedModel];
         if (hints.includes(a) !== hints.includes(b) && tags.includes(a) !== tags.includes(b)
             && hints.includes(a) !== tags.includes(a)) return true;
       }

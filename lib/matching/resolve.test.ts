@@ -16,6 +16,76 @@ const m = (p: Partial<Mention>): Mention => ({
   item_id: 0, confidence: "high", alternatives: [], ...p,
 });
 
+describe("voice transcription errors", () => {
+  const parts = new Map<number, CatalogInfo>([
+    [1, { id: 1, brand: "Hero", description: "Acc Cable", vehicle_models: ["PLEASURE"], part_number: "17920KTP305S", mrp: 290, qty: 5 }],
+    [2, { id: 2, brand: "Hero", description: "Acc Cable", vehicle_models: ["SPL"], mrp: 250, qty: 3 }],
+    [3, { id: 3, brand: "Hero", description: "Rear Brake Shoe", vehicle_models: ["SPL"], mrp: 300, qty: 4 }],
+    [4, { id: 4, brand: "Hero", description: "Front Brake Shoe", vehicle_models: ["SPL"], mrp: 320, qty: 1 }],
+  ]);
+
+  it.each([
+    ["Hero Plesure accelator cable", 1],
+    ["Heero plezure akselerator kebal", 1],
+    ["Hero splender rear brek shoe", 3],
+    ["हीरो प्लेजर एक्सीलेटर केबल", 1],
+  ])("suggests %s for confirmation", (heard_text, id) => {
+    const [line] = resolveMentions([m({ heard_text, english_name: "" })], parts, []);
+    expect(line).toMatchObject({ item_id: id, checked: false, group: "check", confidence: "low" });
+  });
+
+  it("requires confirmation even when the AI silently corrected the transcript", () => {
+    const [line] = resolveMentions([m({ heard_text: "Hero Plesure accelerator cable", english_name: "accelerator cable",
+      brand: "Hero", vehicle_model: "Pleasure", item_id: 1 })], parts, []);
+    expect(line).toMatchObject({ item_id: 1, checked: false, confidence: "low" });
+  });
+
+  it("does not approximate codes or use a brand and model alone to invent a part", () => {
+    for (const heard_text of ["17920KTP305Z", "Hero Plesure", "Hero fork pipe"]) {
+      const [line] = resolveMentions([m({ heard_text, english_name: "" })], parts, []);
+      expect(line.item_id).toBeNull();
+    }
+  });
+
+  it("keeps exact part codes ahead of sound-alikes", () => {
+    const [line] = resolveMentions([m({ heard_text: "17920 KTP 305S", item_id: 2 })], parts, []);
+    expect(line).toMatchObject({ item_id: 1, checked: false });
+  });
+
+  it("blocks a confident guess when the spoken code has a different suffix", () => {
+    const [line] = resolveMentions([m({ heard_text: "17920KTP305Z", item_id: 1 })], parts, []);
+    expect(line.checked).toBe(false);
+  });
+
+  it("keeps a spoken side even when the AI guessed the opposite", () => {
+    const [line] = resolveMentions([m({ heard_text: "Hero splender rear brek shoe", english_name: "front brake shoe",
+      brand: "Hero", vehicle_model: "Splendor", item_id: 4 })], parts, []);
+    expect(line).toMatchObject({ item_id: 3, checked: false });
+  });
+
+  it("never substitutes incompatible sides, engine sizes or BS variants on a fuzzy request", () => {
+    const variants = new Map([[1, { ...parts.get(1)!, description: "Left Acc Cable", vehicle_models: ["Pleasure 110 BS4"] }]]);
+    for (const [side, vehicle_model] of [["right", "Pleasure 110 BS4"], ["left", "Pleasure 125 BS4"], ["left", "Pleasure 110 BS6"]]) {
+      const [line] = resolveMentions([m({ heard_text: "Hero Plesure " + side + " accelator kebal", english_name: "accelerator cable",
+        vehicle_model, item_id: 1 })], variants, []);
+      expect(line.checked).toBe(false);
+      const [missing] = resolveMentions([m({ heard_text: line.heard_text, english_name: "accelerator cable", vehicle_model })], variants, []);
+      expect(missing.item_id).toBeNull();
+    }
+  });
+
+  it("preserves uncertain alternatives and honors stock and purchase intent", () => {
+    const request = m({ heard_text: "Hero accelator kebal", english_name: "acc cable" });
+    const [line] = resolveMentions([request], parts, []);
+    expect(line.checked).toBe(false);
+    expect([line.item_id, ...line.alternatives]).toEqual(expect.arrayContaining([1, 2]));
+    for (const status of ["price_only", "declined"] as const) {
+      expect(resolveMentions([{ ...request, status }], parts, [])[0]).toMatchObject({ group: "maybe", checked: false });
+    }
+    expect(resolveMentions([{ ...request, qty: 8 }], parts, [])[0]).toMatchObject({ group: "out_of_stock", checked: false });
+  });
+});
+
 describe("resolveMentions", () => {
   it("keeps valid ids, drops invented ones", () => {
     const r = resolveMentions([m({ item_id: 18 }), m({ item_id: 9999, heard_text: "mystery part" })], catalog, []);
@@ -142,7 +212,7 @@ it("does not merge two different models that the AI gave the same id", () => {
     [2, { ...catalog.get(22)!, id: 2, brand: "Honda", vehicle_models: ["Shine 100"] }],
   ]);
   const lines = resolveMentions(["Shine 125", "Shine 100"].map(vehicle_model =>
-    m({ heard_text: vehicle_model + " petrol pipe", english_name: "petrol pipe", vehicle_model, item_id: 1 })), variants, []);
+    m({ heard_text: vehicle_model + " petrol pipe", english_name: "petrol pipe", vehicle_model: "Shine 125", item_id: 1 })), variants, []);
   expect(lines.map(line => line.item_id).sort()).toEqual([1, 2]);
 });
 

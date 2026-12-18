@@ -19,6 +19,10 @@ describe("shortlistCatalog", () => {
 
 it.each([
   ["43450 KTP 900S", 20],
+  ["Heero plezure akselerator kebal", 21],
+  ["Hero Plesure accelator cable", 21],
+  ["हीरो प्लेजर एक्सीलेटर केबल", 21],
+  ["Hero plezure rear brek kebal", 20],
   ["17681-KTE-600", 25],
   ["Honda Shine BS6 windscreen", 64],
   ["\u0939\u094b\u0902\u0921\u093e \u0936\u093e\u0907\u0928 \u092a\u0947\u091f\u094d\u0930\u094b\u0932 \u092a\u093e\u0907\u092a", 25],
