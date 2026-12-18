@@ -69,7 +69,9 @@ export default function BillPage() {
   const roundOff = Number(bill.round_off ?? 0);
   const thisBill = Number(bill.total);
   const previous = Number(bill.previous_balance ?? 0);
-  const { payable, received, balanceAfter } = paymentSummary(previous, thisBill, bill.payment_mode, bill.received?.toString() ?? null);
+  // Legacy bills without a recorded payment used the payment mode to imply full payment.
+  const savedReceived = bill.received ?? (bill.payment_mode === "credit" ? 0 : thisBill);
+  const { payable, received, balanceAfter } = paymentSummary(previous, thisBill, String(savedReceived));
   const balance = Number(bill.balance_after ?? balanceAfter);
 
   const date = new Date(bill.bill_date ? `${bill.bill_date}T00:00:00` : bill.created_at)

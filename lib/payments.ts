@@ -19,9 +19,9 @@ export function customerLookupKey(id: number | null, mobile: string) {
   return /^\d{10}$/.test(mobile) ? { column: "customer_key", value: "p:" + mobile } as const : null;
 }
 
-export function paymentSummary(previous: number, current: number, mode: string, override: string | null) {
+export function paymentSummary(previous: number, current: number, override: string | null) {
   const payable = paise(previous) + paise(current);
-  const received = override ?? (mode === "credit" ? "0" : (paise(current) / 100).toFixed(2));
+  const received = override ?? "0";
   const balanceAfter = validAmount(received) ? (payable - paise(Number(received))) / 100 : null;
   return { payable: payable / 100, received, balanceAfter };
 }

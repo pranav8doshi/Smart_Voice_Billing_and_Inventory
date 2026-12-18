@@ -117,12 +117,8 @@ export function useBillEditor(sessionId?: string) {
   const [session, setSession] = useState<SessionRow | null>(null);
   const [lines, setLines] = useState<EditorLine[]>([]);
   const [items, setItems] = useState<Map<number, ItemInfo>>(new Map());
-  const [payment, setMode] = useState<PaymentMode>("cash");
+  const [payment, setPayment] = useState<PaymentMode>("cash");
   const [receivedOverride, setReceivedOverride] = useState<string | null>(null);
-  function setPayment(mode: PaymentMode) {
-    if (mode !== payment) setReceivedOverride(null);
-    setMode(mode);
-  }
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -295,7 +291,7 @@ export function useBillEditor(sessionId?: string) {
   const grand = Math.max(0, total + pkgNum + roundNum);
   // Owner can type the previous balance (e.g. old udhaar from the paper book); otherwise it's looked up.
   const prevUsed = isOwner && prevOverride !== null && prevOverride !== "" ? Number(prevOverride) || 0 : prevBalance ?? 0;
-  const { payable, received, balanceAfter } = paymentSummary(prevUsed, grand, payment, receivedOverride);
+  const { payable, received, balanceAfter } = paymentSummary(prevUsed, grand, receivedOverride);
   const lookupMessage = mismatch ? "Confirm the saved customer or correct the mobile number."
     : result?.failed ? "Customer lookup failed. Clear and reselect the customer."
     : target && !result ? "Checking customer…" : "";
