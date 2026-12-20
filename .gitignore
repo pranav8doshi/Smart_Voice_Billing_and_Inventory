@@ -54,6 +54,7 @@ next-env.d.ts
 
 # real shop catalog (buying prices / margins) — private; data lives in Supabase
 /items.csv
+/bills/
 
 # Supabase CLI metadata
 supabase/.temp/

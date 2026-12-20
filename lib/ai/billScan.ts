@@ -11,6 +11,8 @@ export const BillLineSchema = z.object({
   description: z.string(),
   brand: z.string(),
   qty: z.number().min(0).max(100000),
+  mrp: z.number().nonnegative().nullable(),
+  discount_pct: z.number().min(0).max(100).nullable(),
   rate: z.number().min(0),
   amount: z.number().min(0),
   item_id: z.number().int().min(0),
@@ -45,13 +47,15 @@ const SCHEMA = {
           description: { type: "string", description: "Item description as written." },
           brand: { type: "string", description: "Brand if written, else empty." },
           qty: { type: "number" },
-          rate: { type: "number", description: "Rate per unit before tax if available, else 0." },
+          mrp: { type: ["number", "null"], description: "Printed list price per unit before discount. Null if absent." },
+          discount_pct: { type: ["number", "null"], description: "Printed discount percent, e.g. 38 or 15.25. Null if absent." },
+          rate: { type: "number", description: "Buying price per unit after discount if available, else 0." },
           amount: { type: "number", description: "Line amount, else 0." },
           item_id: { type: "integer", description: "Best matching catalog id, or 0 if none fits." },
           confidence: { type: "string", enum: ["high", "medium", "low"] },
           alternatives: { type: "array", items: { type: "integer" } },
         },
-        required: ["line_text", "part_number", "description", "brand", "qty", "rate", "amount", "item_id", "confidence", "alternatives"],
+        required: ["line_text", "part_number", "description", "brand", "qty", "mrp", "discount_pct", "rate", "amount", "item_id", "confidence", "alternatives"],
       },
     },
   },
@@ -64,7 +68,12 @@ Bills may be printed, PDF, or HANDWRITTEN (kachcha bill), in English, Hindi or M
 Extract:
 - supplier_name, invoice_no, invoice_date (YYYY-MM-DD), bill_total (grand total).
 - Every ITEM line (skip tax/GST/discount/round-off/total rows). qty must be the quantity, not a price or a size like 2.75-18.
-- rate = price per unit (before GST if shown); amount = line amount.
+- Keep repeated rows separate. description = full Description of Goods, including wrapped text and brand.
+- part_number = exact P/N, B/N or Part No, preserving spaces, slashes and hyphens. Leave blank if empty. Never use HSN/SAC or serial number.
+- qty = Billed Quantity, Quantity or Qty. Ignore units (PCS, NOS, PIC, SET). discount_pct = Disc / Discount %, including printed zero. Never use GST %.
+- SHIV AUTO AGENCY: Price is mrp. Ignore Taxable Rate. NEW SHIV AUTOMOBILE (NS/...): Rate is mrp.
+- Shiva Sales ESTIMATE: use Est No and Est Date. List Price is mrp, Price is rate, Bill Total excludes old balance. Party Details is the buyer.
+- rate = unit buying price after discount. amount = printed line amount. Leave mrp and discount_pct null when not shown.
 
 Match each line to the CATALOG below (id|brand|bike models|description|part no):
 - If a part number is printed and it matches a catalog part no, use that row (confidence "high").

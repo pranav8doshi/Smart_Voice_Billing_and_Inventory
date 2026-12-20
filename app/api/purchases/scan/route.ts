@@ -2,6 +2,7 @@ import { z } from "zod";
 import { allItems } from "@/lib/inventory/pages";
 import { SUPPLIER_BILL_MAX_FILES, SUPPLIER_BILLS_BUCKET } from "@/lib/config";
 import { scanSupplierBill } from "@/lib/ai/billScan";
+import { readSupplierPdf } from "@/lib/inventory/supplierPdf";
 import { resolvePurchaseLines, type PurchaseCatalogItem, type SupplierCode } from "@/lib/matching/purchase";
 import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
@@ -15,7 +16,7 @@ const Body = z.object({
   })).min(1).max(SUPPLIER_BILL_MAX_FILES),
 });
 
-/** Owner: read an uploaded supplier bill with AI and propose catalog matches for review. */
+/** Return a draft for owner review. Only the review screen can submit a purchase. */
 export async function POST(req: Request) {
   return handle(async () => {
     await requireCaller(req, { owner: true });
@@ -34,8 +35,8 @@ export async function POST(req: Request) {
       .select("id, brand, description, vehicle_models, part_number").gt("id", after).order("id").limit(size));
     const catalog: PurchaseCatalogItem[] = (items ?? []).map((i) => ({ ...i, id: Number(i.id) }));
 
-    // One automatic retry: transient network errors from the AI API do happen.
-    let scan;
+    let scan = blobs.length === 1 && blobs[0].mime === "application/pdf"
+      ? await readSupplierPdf(blobs[0].data).catch(() => null) : null;
     let lastErr: unknown;
     for (let attempt = 0; attempt < 2 && !scan; attempt++) {
       try {

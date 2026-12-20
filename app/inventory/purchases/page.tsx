@@ -8,7 +8,8 @@ import { rupees } from "@/lib/format";
 type Purchase = {
   id: number; supplier_name: string; invoice_no: string | null; invoice_date: string | null; total: number;
   bill_total: number | null; source: string; created_at: string;
-  purchase_items: { id: number; description: string; qty: number; rate: number | null; line_total: number | null }[];
+  purchase_items: { id: number; description: string; qty: number; rate: number | null; line_total: number | null;
+    part_number: string | null; mrp: number | null; discount_pct: number | null }[];
 };
 
 /** Owner: history of supplier bills added to stock. */
@@ -29,7 +30,8 @@ function Purchases() {
     let alive = true;
     let query = supabaseBrowser()
       .from("purchases")
-      .select("id, supplier_name, invoice_no, invoice_date, total, bill_total, source, created_at, purchase_items(id, description, qty, rate, line_total)")
+      .select("id, supplier_name, invoice_no, invoice_date, total, bill_total, source, created_at, purchase_items(id, description, qty, rate, line_total, part_number, mrp, discount_pct)")
+      .order("id", { referencedTable: "purchase_items" })
       .order("created_at", { ascending: false })
       .limit(100);
     const term = q.trim().replace(/[%_,()]/g, "");
@@ -62,20 +64,26 @@ function Purchases() {
                     {p.source === "scan" ? " · scanned" : " · typed"}
                   </span>
                 </span>
-                <span className="shrink-0 font-bold">{rupees(p.total)}</span>
+                <span className="shrink-0 font-bold">{rupees(p.bill_total ?? p.total)}</span>
               </button>
               {open === p.id && (
                 <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100 text-sm">
                   {p.purchase_items.map((l) => (
                     <li key={l.id} className="flex justify-between gap-3 py-2">
-                      <span className="min-w-0">{l.description}</span>
+                      <span className="min-w-0">
+                        {l.description}
+                        <span className="block text-xs text-slate-500">
+                          {[l.part_number, l.mrp != null && `MRP ${rupees(l.mrp)}`,
+                            l.discount_pct != null && `${l.discount_pct}% discount`].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
                       <span className="shrink-0 text-right">
                         {l.qty} × {l.rate != null ? rupees(l.rate) : "—"}
                       </span>
                     </li>
                   ))}
                   {p.bill_total != null && Math.abs(Number(p.bill_total) - Number(p.total)) > 1 && (
-                    <li className="py-2 text-xs text-amber-800">Bill total was {rupees(p.bill_total)} (difference: tax/discount?)</li>
+                    <li className="py-2 text-xs text-slate-600">Buying rates total {rupees(p.total)}. The bill total can include taxes and rounding.</li>
                   )}
                 </ul>
               )}

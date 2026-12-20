@@ -43,7 +43,7 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
   onSaved: (id: number) => void;
   onCancel: () => void;
   /** Prefill for a new item (e.g. from a supplier bill line). */
-  initial?: Partial<Pick<FullItem, "brand" | "description" | "part_number" | "cost_price" | "mrp">>;
+  initial?: Partial<Pick<FullItem, "brand" | "description" | "part_number" | "cost_price" | "mrp" | "discount_pct">>;
   /** Hide "opening stock" when the caller adds stock itself (supplier bill). */
   hideOpeningQty?: boolean;
 }) {

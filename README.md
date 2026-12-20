@@ -45,6 +45,18 @@ Next.js 16 (App Router, TypeScript) · Tailwind v4 · Supabase (Postgres, Auth, 
 
 Try the AI on a recording without the database: `npm run try:audio -- my-recording.webm`.
 
+### Supplier bill import
+
+Apply [the supplier bill migration](supabase/migrations/20261220170940_supplier_bill_import.sql) once after the earlier migrations. Sign in as an owner, open **Stock in (supplier bill)**, choose one invoice PDF or photos of its pages and select **Read and review bill**.
+
+The app reads single-page text PDFs for Shiv Auto Agency (Price), New Shiv Automobile (Rate) and Shiva Sales (List Price). It stores the printed price as MRP, applies the line discount to calculate buying cost and adds the printed quantity. Description of Goods becomes the part name. A missing part number stays blank. Estimates in the Shiva layout omit the seller, so the app uses Shiva Sales. Repeated lines keep their individual prices in history and the final line sets the current catalog price.
+
+Every upload opens an editable draft. Compare the table with the original, correct the values, choose a part for ambiguous matches and uncheck any rows to skip. **Review total** shows the selected quantity and amount. Only **Confirm & add stock** saves the purchase, creates missing parts and updates inventory. A duplicate invoice requires separate confirmation. Cancel discards the draft without changing inventory.
+
+Use **Take photo** or **Photos or PDF** to add up to six photos of one bill in page order. Check the thumbnails before scanning. During review, switch pages or zoom in to compare small print with the table. If Gemini cannot read the photos, choose **Enter items from photos** to keep the images visible while adding existing items or drafting new parts.
+
+Photos, other layouts and PDFs that fail reconciliation use Gemini for extraction. Keep private samples in the ignored `bills/` folder to include them in `npm test`. Tests use an isolated PostgreSQL database and never import the samples into live stock.
+
 ### Checking voice accuracy without extra API calls
 
 Before stopping, say "Final", then the part brand, bike model and variant, part name, side and quantity. Give the part number for look-alikes. Keep names and mobile numbers out of recordings. Review unchecked suggestions and select the correct part before saving. Search manually if there is no compatible row.

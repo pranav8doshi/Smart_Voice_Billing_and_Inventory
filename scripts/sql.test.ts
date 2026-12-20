@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { readSupplierPdf } from "@/lib/inventory/supplierPdf";
+import { purchaseRow, resolvePurchaseLines } from "@/lib/matching/purchase";
 
 const OWNER = "00000000-0000-0000-0000-000000000001";
 const STAFF = "00000000-0000-0000-0000-000000000002";
@@ -701,4 +703,69 @@ it.each(["cash", "upi"])("still supports anonymous %s checkout", async payment_m
   ]);
   const bill = await db.query("select customer_id, customer_phone from bills where id=$1", [result.rows[0].id]);
   expect(bill.rows[0]).toEqual({ customer_id: null, customer_phone: null });
+});
+
+describe("supplier PDF import", () => {
+  const saveScan = (payload: unknown) => db.query<{ id: number }>(
+    "select public.record_purchase($1::jsonb, import_catalog => true) as id", [JSON.stringify(payload)]);
+
+  it("adds repeated rows once per line, preserves each MRP, updates existing parts and rolls back failed bills", async () => {
+    await db.exec("reset role");
+    const row = { part_number: "AB-1234", qty: 2, description: "Cable", mrp: 120, discount_pct: 25, rate: 90 };
+    const payload = { supplier_name: "Example", invoice_no: "0001", source: "scan", update_cost: true,
+      lines: [row, { ...row, mrp: 100, discount_pct: 0, rate: 100, qty: 3 }] };
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    await expect(saveScan(payload)).rejects.toThrow(/owner only/);
+    await as(OWNER);
+    const saved = await saveScan(payload);
+    await expect(saveScan(payload)).rejects.toThrow(/DUPLICATE/);
+    const snapshot = await db.query<{ item_id: number }>(
+      "select item_id, mrp, discount_pct from purchase_items where purchase_id=$1 order by id", [saved.rows[0].id]);
+    const item_id = snapshot.rows[0].item_id;
+    expect(snapshot.rows).toEqual([{ item_id, mrp: "120.00", discount_pct: "25.00" }, { item_id, mrp: "100.00", discount_pct: "0.00" }]);
+    const next = { ...payload, invoice_no: "0002", lines: [{ ...row, item_id, description: "New Cable" }] };
+    await expect(saveScan({ ...next, lines: [...next.lines, { ...row, qty: 0 }] })).rejects.toThrow(/quantity/);
+    await saveScan(next);
+    await db.exec("reset role");
+    const parts = await db.query("select qty, description, mrp, discount_pct, cost_price from items where part_number='AB-1234'");
+    expect(parts.rows).toEqual([{ qty: 7, description: "New Cable", mrp: "120.00", discount_pct: "25.00", cost_price: "90.00" }]);
+  });
+
+  // Real invoices are private and deliberately excluded from source control.
+  const samples = [
+    ["Invoice-Copy-INV2627-1275.pdf", "INV2627-1275", 1, 30, 13504, "2026-10-27"],
+    ["Sales_NS_1169_26_27.pdf", "NS/1169/26/27", 1, 4, 9600, "2026-11-17"],
+    ["shiva-Sale-3571-160651.pdf", "3571", 27, 105, 22052, "2026-11-24"],
+    ["shiva-Sale-3802-131032.pdf", "3802", 19, 200, 35284, "2026-12-07"],
+  ] as const;
+  for (const [file, invoice_no, count, units, bill_total, invoice_date] of samples) {
+    const local = path.join(__dirname, "../bills", file);
+    it.skipIf(!fs.existsSync(local))(`imports all lines of ${invoice_no} from the local PDF`, async () => {
+      await db.exec("reset role");
+      await as(OWNER);
+      const scan = await readSupplierPdf(new Uint8Array(fs.readFileSync(local)));
+      expect(scan).toMatchObject({ invoice_no, bill_total, invoice_date });
+      const lines = resolvePurchaseLines(scan!.lines, [], []).map(l => purchaseRow(l, "ai_correct"));
+      expect(lines).toHaveLength(count);
+      const saved = await saveScan({ ...scan, lines, update_cost: true, source: "scan" });
+      const result = await db.query<{ qty: number }>(`select pi.part_number, pi.description, pi.qty, pi.mrp::float, pi.discount_pct::float,
+        pi.rate::float, i.qty as stock from purchase_items pi join items i on i.id=pi.item_id where purchase_id=$1 order by pi.id`,
+        [saved.rows[0].id]);
+      expect(result.rows).toHaveLength(count);
+      expect(result.rows.reduce((sum, r) => sum + Number(r.qty), 0)).toBe(units);
+      if (invoice_no.startsWith("INV")) expect(result.rows[0]).toMatchObject({
+        part_number: "RK HH 32", description: "ROCKMAN CHAIN KIT PASSION PLUS A/W", mrp: 726, discount_pct: 38, rate: 450.12 });
+      if (invoice_no.startsWith("NS")) expect(result.rows[0]).toMatchObject({
+        part_number: null, description: "PETROL TANK MOTORCLE", mrp: 2400, discount_pct: 15.25, rate: 2034 });
+      if (invoice_no === "3571") expect(result.rows[3]).toMatchObject({
+        part_number: null, description: "STEELBIRD DRUM RUBBER SPLENDOR", qty: 60, mrp: 70, discount_pct: 45 });
+      if (invoice_no === "3802") {
+        expect(result.rows[5]).toMatchObject({ discount_pct: 0, mrp: 415 });
+        expect(result.rows[7]).toMatchObject({ part_number: "AM HO-AS-001", qty: 2, mrp: 1122, discount_pct: 45 });
+        expect(result.rows[11]).toMatchObject({ part_number: "SLD-381", qty: 4, stock: 5, mrp: 518 });
+        expect(result.rows[12]).toMatchObject({ part_number: "SLD-381", qty: 1, stock: 5, mrp: 480 });
+      }
+    });
+  }
 });

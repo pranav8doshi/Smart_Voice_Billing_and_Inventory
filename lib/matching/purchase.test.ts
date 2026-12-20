@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeKeyFor, normPartNo, resolvePurchaseLines, type PurchaseCatalogItem, type ScannedLine } from "./purchase";
+import { codeKeyFor, normPartNo, purchaseRow, purchaseSummary, resolvePurchaseLines, type PurchaseCatalogItem, type ScannedLine } from "./purchase";
 
 const catalog: PurchaseCatalogItem[] = [
   { id: 20, brand: "Hero", description: "Rear Brake Cable", vehicle_models: ["PLEASURE"], part_number: "43450ktp900s" },
@@ -21,6 +21,48 @@ describe("normPartNo / codeKeyFor", () => {
 });
 
 describe("resolvePurchaseLines", () => {
+  it("stages new parts with name and MRP and leaves incomplete or ambiguous lines unselected", () => {
+    const rows = resolvePurchaseLines([
+      line({ description: "New part", mrp: 100 }), line({ description: "Missing price" }),
+      line({ mrp: 80 }), line({ part_number: "3.OO-18", description: "Tyre", mrp: 300 }),
+    ], catalog, []);
+    expect(rows.map(r => r.checked)).toEqual([true, false, false, false]);
+    expect(rows[0].item_id).toBeNull();
+    expect(rows[3].match).toBe("ambiguous");
+  });
+
+  it("sums selected rows for the same part, keeping their individual rates and corrected codes", () => {
+    const rows = resolvePurchaseLines([
+      line({ description: "Cable", part_number: "A-01", qty: 2, mrp: 100, discount_pct: 10 }),
+      line({ description: "Cable", part_number: "B01", qty: 3, mrp: 115.10, discount_pct: 0 }),
+      line({ description: "Petrol Pipe", qty: 7, rate: 40 }),
+    ], catalog, []);
+    rows[0].part_number = "B-01";
+    rows[2].checked = false;
+    expect(purchaseSummary(rows)).toEqual({ quantities: new Map([["pn:b01", 5]]), total: 525.30, units: 5 });
+    expect(purchaseRow(rows[0], "ai_edited")).toMatchObject({
+      part_number: "B-01", supplier_code: "B-01", code_key: "pn:b01", rate: 90, item_id: null,
+    });
+    expect(rows[1].rate).toBe(115.10);
+  });
+
+  it("keeps printed fields and computes buying rate separately, including zero discounts", () => {
+    const [a, b] = resolvePurchaseLines([
+      line({ description: "Petrol Pipe", mrp: 2400, discount_pct: 15.25, qty: 4, rate: 2400 }),
+      line({ description: "New Pipe", part_number: "X-888", mrp: 415, discount_pct: 0 }),
+    ], catalog, []);
+    expect(a).toMatchObject({ item_id: 22, description: "Petrol Pipe", part_number: "", match: "description",
+      mrp: 2400, discount_pct: 15.25, rate: 2034, qty: 4 });
+    expect(b).toMatchObject({ item_id: null, part_number: "X-888", rate: 415, discount_pct: 0 });
+  });
+
+  it("requires review for ambiguous part numbers or names without a supplier mapping", () => {
+    const [a, b] = resolvePurchaseLines([line({ part_number: "3.OO-18" }), line({ description: "Petrol Pipe" })],
+      [...catalog, { ...catalog[1], id: 26 }], []);
+    expect(a).toMatchObject({ item_id: null, match: "ambiguous", alternatives: [234, 235] });
+    expect(b).toMatchObject({ item_id: null, match: "ambiguous", alternatives: [22, 26] });
+  });
+
   it("a unique printed part number wins over the AI's pick", () => {
     const [r] = resolvePurchaseLines([line({ part_number: "43450-KTP-900S", item_id: 22, qty: 5, rate: 180 })], catalog, []);
     expect(r).toMatchObject({ item_id: 20, match: "part_number", confidence: "high", checked: true, qty: 5, rate: 180 });

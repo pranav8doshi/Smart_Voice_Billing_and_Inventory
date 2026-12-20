@@ -1,7 +1,7 @@
 "use client";
 import { Icon } from "@/components/Icon";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
 import { PurchaseEditor, type ScanResult } from "@/components/PurchaseEditor";
 import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
@@ -12,7 +12,8 @@ import { SUPPLIER_BILL_MAX_FILES, SUPPLIER_BILLS_BUCKET } from "@/lib/config";
 type Step =
   | { kind: "choose" }
   | { kind: "reading"; text: string }
-  | { kind: "review"; scan: ScanResult | null }
+  | { kind: "unreadable"; paths: string[]; photos: Blob[] }
+  | { kind: "review"; scan: ScanResult | null; previews: string[] }
   | { kind: "done"; id: number; items: number; units: number; total: number };
 
 export default function SupplierBillPage() {
@@ -28,6 +29,12 @@ function SupplierBill() {
   const [files, setFiles] = useState<File[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (step.kind === "review") {
+      return () => step.previews.forEach(url => URL.revokeObjectURL(url));
+    }
+  }, [step]);
+
   function addFiles(list: FileList | null) {
     if (!list) return;
     setErr(null);
@@ -35,13 +42,14 @@ function SupplierBill() {
     const pdfs = next.filter((f) => f.type === "application/pdf");
     if (pdfs.length > 0 && next.length > 1) return setErr("Use either one PDF, or up to 6 photos — not both.");
     if (next.length > SUPPLIER_BILL_MAX_FILES) return setErr(`Up to ${SUPPLIER_BILL_MAX_FILES} photos per bill.`);
+    setStep({ kind: "choose" });
     setFiles(next);
   }
 
   async function readBill() {
     setErr(null);
     try {
-      setStep({ kind: "reading", text: "Preparing photos…" });
+      setStep({ kind: "reading", text: "Preparing files…" });
       const prepared = await Promise.all(files.map(prepareBillFile));
 
       setStep({ kind: "reading", text: "Uploading…" });
@@ -60,9 +68,16 @@ function SupplierBill() {
       const scanRes = await apiFetch("/api/purchases/scan", {
         method: "POST", body: JSON.stringify({ files: up.uploads.map((u: { path: string; mime: string }) => ({ path: u.path, mime: u.mime })) }),
       });
-      const scan = await scanRes.json();
-      if (!scanRes.ok) throw new Error(scan.error ?? "Could not read the bill");
-      setStep({ kind: "review", scan });
+      const scan: ScanResult & { error?: string } = await scanRes.json();
+      if (!scanRes.ok || !scan.lines?.length) {
+        if (prepared[0].mime !== "application/pdf" && (scanRes.ok || scanRes.status === 502)) {
+          setErr("Could not read the items. Try clearer photos or enter them alongside the photos.");
+          setStep({ kind: "unreadable", paths: up.uploads.map((u: { path: string }) => u.path), photos: prepared.map(p => p.blob) });
+          return;
+        }
+        throw new Error(scan.error ?? "Could not read the bill");
+      }
+      setStep({ kind: "review", scan, previews: prepared.map(p => URL.createObjectURL(p.blob)) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Something went wrong");
       setStep({ kind: "choose" });
@@ -72,13 +87,14 @@ function SupplierBill() {
   if (step.kind === "review") {
     return (
       <div>
-        <h1 className="page-title">{step.scan ? "Check the bill" : "Type in supplier bill"}</h1>
+        <h1 className="page-title">{step.scan ? "Review supplier bill" : "Type in supplier bill"}</h1>
         {step.scan && (
-          <p className="px-4 pb-2 text-xs text-slate-500">
-            Tick the lines to add. Green = matched by part number or learned. Amber = please check.
+          <p className="px-4 pb-3 text-sm text-slate-600">
+            Check each line against the original. Only selected lines will update stock, names, MRP and discounts after you confirm.
           </p>
         )}
-        <PurchaseEditor scan={step.scan} onCancel={() => { setFiles([]); setStep({ kind: "choose" }); }}
+        <PurchaseEditor scan={step.scan} previews={step.previews} pdf={files[0]?.type === "application/pdf"}
+          onCancel={() => { setFiles([]); setStep({ kind: "choose" }); }}
           onSaved={(s) => { setFiles([]); setStep({ kind: "done", ...s }); }} />
       </div>
     );
@@ -108,7 +124,7 @@ function SupplierBill() {
       <section className="card space-y-3">
         <h2 className="font-semibold"><Icon name="camera" size={18} className="inline text-emerald-700" /> Photo or PDF of the bill</h2>
         <p className="text-sm text-slate-600">
-          Take a clear photo of each page (flat, good light), or pick the PDF from WhatsApp/email. Handwritten bills work too.
+          Take a photo, choose up to {SUPPLIER_BILL_MAX_FILES} photos in page order, or upload one PDF. Review each item before adding stock.
         </p>
         <div className="grid grid-cols-2 gap-2">
           <label className="btn-secondary cursor-pointer">
@@ -117,7 +133,7 @@ function SupplierBill() {
               onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
           </label>
           <label className="btn-secondary cursor-pointer">
-            <Icon name="paperclip" size={18} /> Choose file
+            <Icon name="paperclip" size={18} /> Photos or PDF
             <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple className="hidden" disabled={reading}
               onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
           </label>
@@ -125,24 +141,47 @@ function SupplierBill() {
         {files.length > 0 && (
           <ul className="space-y-1 text-sm">
             {files.map((f, i) => (
-              <li key={i} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
-                <span className="truncate">{f.name}</span>
-                <button className="text-xs text-red-600" disabled={reading} onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button>
+              <li key={i} className="flex items-center gap-3 rounded-lg bg-slate-50 px-3 py-2">
+                {f.type !== "application/pdf" && <PhotoThumbnail file={f} />}
+                <span className="min-w-0 flex-1 truncate">{f.type !== "application/pdf" && `Page ${i + 1} · `}{f.name}</span>
+                <button className="min-h-10 text-xs text-red-600" disabled={reading} onClick={() => {
+                  setStep({ kind: "choose" });
+                  setErr(null);
+                  setFiles(files.filter((_, j) => j !== i));
+                }}>Remove</button>
               </li>
             ))}
           </ul>
         )}
         <button className="btn-primary w-full" disabled={files.length === 0 || reading} onClick={readBill}>
-          {reading ? step.text : `Read bill${files.length > 1 ? ` (${files.length} pages)` : ""}`}
+          {reading ? step.text : `Read and review bill${files.length > 1 ? ` (${files.length} pages)` : ""}`}
         </button>
-        {err && <p className="text-sm text-red-700">{err}</p>}
+        {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
+        {step.kind === "unreadable" && (
+          <button className="btn-secondary w-full" onClick={() => setStep({
+            kind: "review", previews: step.photos.map(photo => URL.createObjectURL(photo)),
+            scan: { supplier_name: "", invoice_no: "", invoice_date: "", bill_total: null,
+              lines: [], duplicate: false, model_used: "", file_paths: step.paths },
+          })}>Enter items from photos</button>
+        )}
       </section>
 
       <section className="card space-y-2">
         <h2 className="font-semibold"><Icon name="keyboard" size={18} className="inline text-sky-700" /> Type it in</h2>
         <p className="text-sm text-slate-600">No photo, or AI couldn&apos;t read it? Search each part and enter the quantity.</p>
-        <button className="btn-secondary w-full" disabled={reading} onClick={() => setStep({ kind: "review", scan: null })}>Enter manually</button>
+        <button className="btn-secondary w-full" disabled={reading} onClick={() => setStep({ kind: "review", scan: null, previews: [] })}>Enter manually</button>
       </section>
     </div>
   );
+}
+
+function PhotoThumbnail({ file }: { file: File }) {
+  // A local camera file only exists in the browser. Release its URL when the thumbnail leaves the list.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img width={48} height={64} className="h-16 w-12 rounded object-contain" alt="" ref={node => {
+    if (!node) return;
+    const preview = URL.createObjectURL(file);
+    node.src = preview;
+    return () => URL.revokeObjectURL(preview);
+  }} />;
 }

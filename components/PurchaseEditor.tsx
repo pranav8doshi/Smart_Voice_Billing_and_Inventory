@@ -1,30 +1,22 @@
 "use client";
 import { validAmount } from "@/lib/validation";
-import { Icon } from "@/components/Icon";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { PurchaseTable, type DraftLine } from "./PurchaseTable";
+import { useEffect, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
-import { itemLabel, rupees } from "@/lib/format";
-import type { PurchaseLine } from "@/lib/matching/purchase";
+import { rupees } from "@/lib/format";
+import { purchaseRow, purchaseSummary, type PurchaseLine } from "@/lib/matching/purchase";
+import Image from "next/image";
 import { ItemSearch, toItemInfo, type ItemInfo } from "./ItemSearch";
-import { ItemForm } from "./ItemForm";
 
 export type ScanResult = {
   supplier_name: string; invoice_no: string; invoice_date: string; bill_total: number | null;
   lines: PurchaseLine[]; duplicate: boolean; model_used: string; file_paths: string[];
 };
 
-type Line = PurchaseLine & { rateText?: string; qtyText?: string; ai_item_id: number | null };
-
-const MATCH_BADGE: Record<PurchaseLine["match"], { text: string; cls: string }> = {
-  part_number: { text: "part no ✓", cls: "bg-emerald-100 text-emerald-800" },
-  supplier_code: { text: "learned", cls: "bg-emerald-100 text-emerald-800" },
-  ai: { text: "check", cls: "bg-amber-100 text-amber-800" },
-  none: { text: "not found", cls: "bg-red-100 text-red-700" },
-  manual: { text: "added", cls: "bg-sky-100 text-sky-800" },
-};
-
 /** Review a scanned supplier bill, or type one in (scan = null), then add everything to stock. */
-export function PurchaseEditor({ scan, onSaved, onCancel }: {
+export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
+  previews: string[];
+  pdf: boolean;
   scan: ScanResult | null;
   onSaved: (summary: { id: number; items: number; units: number; total: number }) => void;
   onCancel: () => void;
@@ -33,27 +25,18 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
   const [invoiceNo, setInvoiceNo] = useState(scan?.invoice_no ?? "");
   const [invoiceDate, setInvoiceDate] = useState(scan?.invoice_date || new Date().toISOString().slice(0, 10));
   const [billTotal, setBillTotal] = useState(scan?.bill_total ? String(scan.bill_total) : "");
-  const [lines, setLines] = useState<Line[]>(() => (scan?.lines ?? []).map((l) => ({ ...l, ai_item_id: l.item_id })));
+  const [lines, setLines] = useState<DraftLine[]>(() => (scan?.lines ?? []).map((l) => ({ ...l, edited: false })));
   const [items, setItems] = useState<Map<number, ItemInfo>>(new Map());
   const [updateCost, setUpdateCost] = useState(true);
   const [picker, setPicker] = useState<{ lineKey: string | null } | null>(null);
-  const [creating, setCreating] = useState<Line | null>(null);
+  const [showOriginal, setShowOriginal] = useState(true);
+  const [page, setPage] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const confirmDialog = useRef<HTMLDialogElement>(null);
   const [suppliers, setSuppliers] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [showDupConfirm, setShowDupConfirm] = useState(false);
-
-  const loadItems = useCallback(async (ids: number[]) => {
-    const missing = Array.from(new Set(ids)).filter((id) => !items.has(id));
-    if (missing.length === 0) return;
-    const { data } = await supabaseBrowser()
-      .from("items").select("id, brand, description, vehicle_models, part_number, mrp, qty, min_qty").in("id", missing);
-    setItems((prev) => {
-      const next = new Map(prev);
-      (data ?? []).forEach((r) => next.set(Number(r.id), toItemInfo(r as ItemInfo)));
-      return next;
-    });
-  }, [items]);
+  const [duplicate, setDuplicate] = useState(false);
 
   // Item labels for the scanned lines + supplier names for autocomplete (once).
   useEffect(() => {
@@ -71,12 +54,16 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
       .then(({ data }) => setSuppliers(Array.from(new Set((data ?? []).map((d) => d.supplier_name)))));
   }, [scan]);
 
-  const update = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  function update(key: string, patch: Partial<DraftLine>) {
+    setLines(ls => ls.map(l => l.key === key ? { ...l, ...patch, edited: true } : l));
+    setErr(null);
+  }
 
-  const saving = lines.filter((l) => l.checked && l.item_id);
-  const linesTotal = useMemo(() => saving.reduce((s, l) => s + (l.rate ?? 0) * l.qty, 0), [saving]);
+  const saving = lines.filter(l => l.checked);
+  const { quantities, units, total: linesTotal } = purchaseSummary(lines);
+  const skipped = lines.length - saving.length;
   const billTotalNum = Number(billTotal) || 0;
-  const mismatch = billTotalNum > 0 && Math.abs(billTotalNum - linesTotal) > Math.max(1, billTotalNum * 0.02);
+  const mismatch = billTotal !== "" && Math.abs(billTotalNum - linesTotal) > 0.005;
 
   function pick(item: ItemInfo) {
     setItems((prev) => new Map(prev).set(item.id, item));
@@ -87,24 +74,38 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
       if (existing) update(existing.key, { qtyText: undefined, qty: existing.qty + 1, checked: true });
       else setLines((ls) => [...ls, {
         key: `m${Date.now()}`, item_id: item.id, qty: 1, rate: null, checked: true, confidence: "high", match: "manual",
-        alternatives: [], supplier_code: "", code_key: "", line_text: "", ai_item_id: null,
+        part_number: "", description: "", brand: "", mrp: null, discount_pct: null,
+        alternatives: [], supplier_code: "", code_key: "", line_text: "", edited: false,
       }]);
     }
     setPicker(null);
   }
 
-  async function save(allowDuplicate = false) {
+  function review() {
     setErr(null);
     if (!supplier.trim()) return setErr("Enter the supplier name.");
     if (saving.length === 0) return setErr("Tick at least one item.");
+    const missing = saving.find(l => !l.item_id && (l.match !== "none" || !l.description.trim() || l.mrp === null));
+    if (missing) return setErr(`Line ${lines.indexOf(missing) + 1} needs a catalog match or a new part name and MRP.`);
     if (billTotal && !validAmount(billTotal)) return setErr("Enter a non-negative invoice total with up to two decimal places.");
+    if (saving.some(l => (l.mrp !== null && !validAmount(l.mrpText ?? String(l.mrp), false, 8)) ||
+      (l.discount_pct !== null && (!validAmount(l.discountText ?? String(l.discount_pct)) || l.discount_pct > 100)))) {
+      return setErr("Check the MRP and discount (0–100%). Use up to two decimal places.");
+    }
     if (saving.some(l => l.rate !== null && !validAmount(l.rateText ?? String(l.rate), false, 8))) {
       return setErr("Enter non-negative rates with up to two decimal places.");
     }
     const bad = saving.find(l => !/^\d+$/.test(l.qtyText ?? String(l.qty)) || l.qty <= 0 || l.qty > 2_147_483_647);
     if (bad) return setErr("Every quantity must be a whole number above 0.");
+    setDuplicate(false);
+    confirmDialog.current?.showModal();
+  }
+
+  async function save() {
+    if (busy) return;
     setBusy(true);
     const { data, error } = await supabaseBrowser().rpc("record_purchase", {
+      ...(scan && { import_catalog: true }),
       payload: {
         supplier_name: supplier.trim(),
         invoice_no: invoiceNo.trim(),
@@ -114,30 +115,24 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
         file_paths: scan?.file_paths ?? [],
         model_used: scan?.model_used ?? null,
         update_cost: updateCost,
-        allow_duplicate: allowDuplicate,
-        lines: saving.map((l) => ({
-          item_id: l.item_id,
-          qty: l.qty,
-          rate: l.rate,
-          supplier_code: l.supplier_code,
-          code_key: l.code_key, // learn: what this supplier calls the item
-          source: l.match === "manual" ? "manual" : l.item_id === l.ai_item_id ? "ai_correct" : "ai_edited",
-        })),
+        allow_duplicate: duplicate,
+        lines: saving.map(l => purchaseRow(l, l.match === "manual" ? "manual" : l.edited ? "ai_edited" : "ai_correct")),
       },
     });
     setBusy(false);
     if (error) {
-      if (error.message.includes("DUPLICATE")) return setShowDupConfirm(true);
+      if (error.message.includes("DUPLICATE")) return setDuplicate(true);
+      confirmDialog.current?.close();
       return setErr(error.message);
     }
-    onSaved({ id: Number(data), items: saving.length, units: saving.reduce((s, l) => s + l.qty, 0), total: linesTotal });
+    onSaved({ id: Number(data), items: saving.length, units, total: linesTotal });
   }
 
   return (
     <div className="pb-48">
-      <div className="card mx-4 space-y-2">
+      <div className="card mx-4 grid gap-2 md:grid-cols-[2fr_2fr_1fr]">
         {scan?.duplicate && (
-          <p className="rounded-lg bg-red-50 p-2 text-sm text-red-800">⚠ A bill with this number from this supplier was already added. Check before saving.</p>
+          <p className="col-span-full rounded-lg bg-red-50 p-2 text-sm text-red-800">⚠ A bill with this number from this supplier was already added. Check before saving.</p>
         )}
         <label className="block text-sm">Supplier *
           <input className="input mt-1" list="supplier-names" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Distributor name" />
@@ -151,68 +146,55 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
             <input className="input mt-1" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
           </label>
         </div>
-        <label className="block text-sm">Bill total ₹ (from the bill, to cross-check)
+        <label className="block text-sm">Bill total ₹
           <input className="input mt-1" inputMode="decimal" value={billTotal} onChange={(e) => setBillTotal(e.target.value)} />
         </label>
       </div>
 
-      <ul className="mt-3 space-y-2 px-4">
-        {lines.map((l) => {
-          const item = l.item_id ? items.get(l.item_id) : undefined;
-          const badge = MATCH_BADGE[l.match];
-          return (
-            <li key={l.key} className={`card ${l.checked ? "" : "opacity-70"}`}>
-              <div className="flex gap-3">
-                <input type="checkbox" className="mt-1 h-7 w-7 shrink-0 accent-emerald-700" checked={l.checked} disabled={!l.item_id}
-                  onChange={(e) => update(l.key, { checked: e.target.checked })} aria-label="Add to stock" />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <p className="font-medium">
-                    {item ? itemLabel(item) : l.item_id ? "Loading…" : "Not in your catalog"}
-                    <span className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${badge.cls}`}>{badge.text}</span>
-                  </p>
-                  {l.line_text && <p className="truncate text-xs text-slate-500">on bill: “{l.line_text}”</p>}
-                  {item && <p className="text-xs text-slate-500">in stock now {item.qty}{l.checked ? ` → ${item.qty + l.qty}` : ""}</p>}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button className="stepper" aria-label="Less" onClick={() => update(l.key, { qtyText: undefined, qty: Math.max(1, l.qty - 1) })}>−</button>
-                    <input className="input !min-h-12 w-16 !px-1 text-center font-semibold" inputMode="numeric" aria-label="Quantity"
-                      value={l.qtyText ?? l.qty} onChange={(e) => update(l.key, { qtyText: e.target.value, qty: Number(e.target.value) || 0 })} />
-                    <button className="stepper" aria-label="More" onClick={() => update(l.key, { qtyText: undefined, qty: l.qty + 1 })}>+</button>
-                    <label className="ml-auto flex items-center gap-1 text-sm">rate ₹
-                      <input className="input !min-h-10 w-20 !px-2" inputMode="decimal" value={l.rateText ?? l.rate ?? ""}
-                        onChange={(e) => update(l.key, { rateText: e.target.value, rate: e.target.value === "" ? null : Number(e.target.value) || 0 })} />
-                    </label>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {l.alternatives.filter((a) => a !== l.item_id).slice(0, 3).map((a) => {
-                      const alt = items.get(a);
-                      return alt ? (
-                        <button key={a} className="rounded-lg border border-slate-300 px-2 py-1 text-xs active:bg-slate-100"
-                          onClick={() => update(l.key, { item_id: a, checked: true, alternatives: l.item_id ? [l.item_id, ...l.alternatives.filter((x) => x !== a)] : l.alternatives.filter((x) => x !== a) })}>
-                          ↔ {itemLabel(alt)}
-                        </button>
-                      ) : null;
-                    })}
-                    <button className="rounded-lg border border-slate-300 px-2 py-1 text-xs" onClick={() => setPicker({ lineKey: l.key })}>
-                      <Icon name="search" size={14} className="inline" /> {l.item_id ? "Change part" : "Find part"}
-                    </button>
-                    {!l.item_id && (
-                      <button className="rounded-lg border border-emerald-600 px-2 py-1 text-xs text-emerald-700" onClick={() => setCreating(l)}>
-                        ＋ Create new item
-                      </button>
-                    )}
-                    <button className="ml-auto rounded-lg px-2 py-1 text-xs text-red-600" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
-                      Remove
-                    </button>
-                  </div>
-                </div>
+      <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Bill items <span className="text-sm font-normal text-slate-500">{saving.length} of {lines.length} selected</span></h2>
+        {scan && <button className="min-h-10 text-sm font-semibold text-emerald-800" aria-expanded={showOriginal}
+          onClick={() => setShowOriginal(!showOriginal)}>{showOriginal ? "Hide original" : "Show original"}</button>}
+      </div>
+      <div className={`mx-4 mt-2 grid items-start gap-3 ${scan && showOriginal ? "xl:grid-cols-[minmax(682px,2fr)_minmax(0,1fr)]" : ""}`}>
+        <div className="min-w-0">
+          <PurchaseTable lines={lines} items={items} quantities={quantities} update={update}
+            choose={lineKey => setPicker({ lineKey })} remove={key => setLines(ls => ls.filter(l => l.key !== key))} />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className="btn-secondary flex-1" onClick={() => setPicker({ lineKey: null })}>＋ Add item</button>
+            {scan && <button className="btn-secondary flex-1" onClick={() => setLines(ls => [...ls, {
+              key: crypto.randomUUID(), item_id: null, qty: 1, rate: null, checked: true, confidence: "high", match: "none",
+              part_number: "", description: "", brand: "", mrp: null, discount_pct: null, alternatives: [],
+              supplier_code: "", code_key: "", line_text: "", edited: true,
+            }])}>＋ New part</button>}
+          </div>
+        </div>
+        {scan && showOriginal && (
+          <aside className="card row-start-1 min-w-0 p-2 xl:sticky xl:top-16 xl:col-start-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2 text-sm font-semibold">
+              Original bill
+              <a href={previews[page]} target="_blank" rel="noopener noreferrer"
+                className="text-xs text-emerald-800 underline">Open full size</a>
+            </div>
+            {!pdf && <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+              {previews.length > 1 && <select aria-label="Bill photo" className="min-h-10 rounded-lg border border-slate-300 px-2"
+                value={page} onChange={e => { setPage(Number(e.target.value)); setZoom(1); }}>
+                {previews.map((url, i) => <option key={url} value={i}>Page {i+1} of {previews.length}</option>)}
+              </select>}
+              <div className="flex items-center rounded-lg border border-slate-300">
+                <button className="size-10 text-lg disabled:opacity-30" disabled={zoom <= 1} aria-label="Zoom out" onClick={() => setZoom(zoom - 0.5)}>−</button>
+                <span className="w-12 text-center tabular-nums">{zoom * 100}%</span>
+                <button className="size-10 text-lg disabled:opacity-30" disabled={zoom >= 3} aria-label="Zoom in" onClick={() => setZoom(zoom + 0.5)}>+</button>
               </div>
-            </li>
-          );
-        })}
-      </ul>
-
-      <div className="px-4 pt-3">
-        <button className="btn-secondary w-full" onClick={() => setPicker({ lineKey: null })}>＋ Add item</button>
+            </div>}
+            <div key={page} className="max-h-[35dvh] overflow-auto bg-slate-100 xl:max-h-[calc(100dvh-19rem)]">
+              {pdf ? <iframe title="Original supplier PDF" src={`${previews[0]}#toolbar=0&view=FitH`}
+                className="h-[35dvh] w-full xl:h-[calc(100dvh-16rem)]" /> :
+                <Image src={previews[page]} alt={`Bill page ${page+1}`} width={1000} height={1400}
+                  unoptimized className="h-auto max-w-none" style={{ width: `${zoom * 100}%` }} />}
+            </div>
+          </aside>
+        )}
       </div>
 
       {picker && (
@@ -225,54 +207,42 @@ export function PurchaseEditor({ scan, onSaved, onCancel }: {
         </div>
       )}
 
-      {creating && (
-        <div className="fixed inset-0 z-30 flex items-end bg-black/40 lg:items-center lg:justify-center" onClick={() => setCreating(null)}>
-          <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white lg:max-w-2xl lg:rounded-3xl p-5 pb-8" onClick={(e) => e.stopPropagation()}>
-            <h2 className="font-semibold">New item from bill</h2>
-            <p className="text-xs text-slate-500">“{creating.line_text}” · stock is added when you save the bill.</p>
-            <ItemForm itemId={null} hideOpeningQty
-              initial={{ description: creating.line_text, part_number: creating.supplier_code !== creating.line_text ? creating.supplier_code : "", cost_price: creating.rate != null ? String(creating.rate) : "" }}
-              onCancel={() => setCreating(null)}
-              onSaved={async (id) => {
-                await loadItems([id]);
-                update(creating.key, { item_id: id, checked: true, match: "manual" });
-                setCreating(null);
-              }} />
-          </div>
+      <dialog ref={confirmDialog} aria-labelledby="confirm-title" onCancel={e => { if (busy) e.preventDefault(); }}
+        className="m-auto w-[calc(100%-2rem)] max-w-sm space-y-3 rounded-2xl p-5 text-slate-900 backdrop:bg-black/40">
+        <h2 id="confirm-title" className="text-lg font-semibold">{duplicate ? "Bill already added" : "Confirm stock changes"}</h2>
+        <p className="break-words text-sm">{supplier} {invoiceNo && `· #${invoiceNo}`}</p>
+        <p className="font-semibold">{saving.length} {saving.length === 1 ? "line" : "lines"} · {units} pcs · {rupees(linesTotal)}</p>
+        {skipped > 0 && <p className="text-sm text-amber-800">{skipped} unselected {skipped === 1 ? "line" : "lines"} will be skipped.</p>}
+        {mismatch && <p className="text-sm text-amber-800">The entered bill total is {rupees(billTotalNum)}.</p>}
+        {scan && saving.some(l => !l.item_id) && <p className="text-sm">Missing parts will be created in the catalog.</p>}
+        {scan && quantities.size < saving.length && <p className="text-sm">The last selected line for each repeated part sets its current prices.</p>}
+        {duplicate && <p role="alert" className="text-sm text-red-800">This supplier and bill number were already saved. Continuing adds the stock twice.</p>}
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-secondary flex-1" disabled={busy} onClick={() => confirmDialog.current?.close()}>Back</button>
+          <button className={duplicate ? "btn-danger" : "btn-primary"} disabled={busy} onClick={save}>
+            {busy ? "Saving…" : duplicate ? "Add again anyway" : "Confirm & add stock"}
+          </button>
         </div>
-      )}
-
-      {showDupConfirm && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-6">
-          <div className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-5">
-            <h2 className="font-semibold">Bill already added?</h2>
-            <p className="text-sm">Bill <b>{invoiceNo}</b> from <b>{supplier}</b> was already saved. Saving again adds the stock twice.</p>
-            <div className="flex gap-2">
-              <button className="btn-secondary flex-1" onClick={() => setShowDupConfirm(false)}>Don&apos;t save</button>
-              <button className="btn-danger flex-1" onClick={() => { setShowDupConfirm(false); save(true); }}>Save anyway</button>
-            </div>
-          </div>
-        </div>
-      )}
+      </dialog>
 
       <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0 lg:left-(--sidebar-width) z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
-        <div className="mx-auto max-w-xl space-y-2">
+        <div className="mx-auto max-w-6xl space-y-2">
           {mismatch && (
             <p className="text-xs text-amber-800">⚠ Items total {rupees(linesTotal)} ≠ bill total {rupees(billTotalNum)} (tax/discount, or a misread line?)</p>
           )}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="h-5 w-5 accent-emerald-700" checked={updateCost} onChange={(e) => setUpdateCost(e.target.checked)} />
-            Update buying (cost) prices from this bill&apos;s rates
+            Update buying prices from this bill
           </label>
-          {err && <p className="text-sm text-red-700">{err}</p>}
+          {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
           <div className="flex items-center gap-2">
             <div className="flex-1 text-sm">
-              <b>{saving.length}</b> item(s), <b>{saving.reduce((s, l) => s + l.qty, 0)}</b> pcs
+              <b>{saving.length}/{lines.length}</b> lines · <b>{units}</b> pcs
               <span className="block text-xs text-slate-500">{rupees(linesTotal)}</span>
             </div>
-            <button className="btn-secondary !min-h-11" onClick={onCancel} disabled={busy}>Cancel</button>
-            <button className="btn-primary !min-h-11" onClick={() => save()} disabled={busy || saving.length === 0}>
-              {busy ? "Saving…" : "Add to stock"}
+            <button className="btn-secondary !min-h-11 max-sm:px-3" onClick={onCancel} disabled={busy}>Cancel</button>
+            <button className="btn-primary !min-h-11 max-sm:px-3" onClick={review} disabled={busy || saving.length === 0}>
+              Review total
             </button>
           </div>
         </div>
