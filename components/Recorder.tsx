@@ -167,7 +167,6 @@ export function Recorder() {
             <Icon name="mic" size={40} />
             Start
           </button>
-          <p className="text-[15px] text-slate-500">Tap when the customer starts asking for parts</p>
         </>
       )}
       {error && <p className="flex max-w-xs items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert"><Icon name="alert" size={16} />{error}</p>}

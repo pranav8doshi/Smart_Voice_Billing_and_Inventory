@@ -26,24 +26,23 @@ const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 
 export default function BillPage() {
   const { id } = useParams<{ id: string }>();
   const [bill, setBill] = useState<Bill | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const sb = supabaseBrowser();
     const full = "id, total, payment_mode, created_at, customer_name, customer_phone, customer_address, "
-      + "items_total, pkg_fwd, scheme, previous_balance, received, balance_after, bill_no, bill_date, "
+      + "items_total, pkg_fwd, scheme, previous_balance, received, balance_after, bill_no, bill_date, round_off, "
       + "bill_items(id, description, qty, unit_price, line_total, part_number, mrp, items(part_number, mrp, vehicle_models))";
-    // Fallback select works before migration 0010 is run (no address / balance / snapshot columns yet).
-    const basic = "id, total, payment_mode, created_at, customer_name, customer_phone, "
-      + "bill_items(id, description, qty, unit_price, line_total, items(part_number, mrp, vehicle_models))";
-    // Newest columns first; fall back if a migration (0011 round off / 0010 balance) isn't installed yet.
-    (async () => {
-      for (const cols of [full.replace("bill_no, bill_date, ", "bill_no, bill_date, round_off, "), full, basic]) {
-        const { data, error } = await sb.from("bills").select(cols).eq("id", id).maybeSingle();
-        if (!error) return setBill(data as unknown as Bill | null);
-      }
-      setBill(null);
-    })();
+    let alive = true;
+    sb.from("bills").select(full).eq("id", id).maybeSingle().then(({ data, error }) => {
+      if (!alive) return;
+      setFailed(!!error);
+      setBill(data as unknown as Bill | null);
+    });
+    return () => { alive = false; };
   }, [id]);
+
+  if (failed) return <p role="alert" className="p-6 text-center">Could not load the bill. Please try again.</p>;
 
   if (bill === undefined) return <p className="p-6 text-center">Loading…</p>;
   if (!bill) return <p className="p-6 text-center">Bill not found.</p>;

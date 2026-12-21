@@ -14,7 +14,8 @@ const labels = {
 const cell = "input min-h-10 px-1.5 md:text-sm lg:min-h-9 lg:text-sm";
 const numeric = cell + " text-right tabular-nums";
 
-export function PurchaseTable({ lines, items, quantities, update, choose, remove }: {
+export function PurchaseTable({ lines, items, quantities, update, choose, remove, editing }: {
+  editing?: boolean;
   lines: DraftLine[];
   items: Map<number, ItemInfo>;
   quantities: Map<string, number>;
@@ -35,7 +36,7 @@ export function PurchaseTable({ lines, items, quantities, update, choose, remove
       <table aria-label="Supplier bill items" className="w-full text-sm max-md:block md:min-w-[680px] md:table-fixed">
         <thead className="sticky top-0 z-10 bg-slate-100 text-right text-xs text-slate-600 max-md:sr-only [&_th]:px-2 [&_th]:py-3">
           <tr>
-            <th className="w-11 text-center">Add</th>
+            <th className="w-11 text-center">{editing ? "Keep" : "Add"}</th>
             <th className="text-left">Part name / number</th>
             <th className="w-16">Qty</th>
             <th className="w-23">MRP ₹</th>
@@ -47,7 +48,7 @@ export function PurchaseTable({ lines, items, quantities, update, choose, remove
         {lines.map((l, index) => {
           const row = index + 1;
           const item = l.item_id ? items.get(l.item_id) : undefined;
-          const manual = l.match === "manual";
+          const manual = !editing && l.match === "manual";
           const ambiguous = !l.item_id && l.match === "ambiguous";
           const added = quantities.get(stockKey(l)) ?? 0;
           const mrp = l.mrpText ?? String(l.mrp ?? "");
@@ -61,7 +62,7 @@ export function PurchaseTable({ lines, items, quantities, update, choose, remove
                     <span className="text-xs text-slate-500">#{row}</span>
                     <input type="checkbox" className="size-5 accent-emerald-700" checked={l.checked} disabled={ambiguous}
                       onChange={e => update(l.key, { checked: e.target.checked })} aria-label={`Include line ${row}`} />
-                    <span className="text-xs md:hidden">{l.checked ? "Include" : "Skipped"}</span>
+                    <span className="text-xs md:hidden">{l.checked ? "Include" : editing ? "Excluded" : "Skipped"}</span>
                   </label>
                 </td>
                 <td className="space-y-1.5 max-md:col-span-4">
@@ -73,7 +74,7 @@ export function PurchaseTable({ lines, items, quantities, update, choose, remove
                         onChange={e => {
                           const part_number = e.target.value;
                           // A corrected number must not silently rename the previous match.
-                          if ((l.item_id || ambiguous) && normPartNo(part_number) !== normPartNo(l.part_number)) {
+                          if (!editing && (l.item_id || ambiguous) && normPartNo(part_number) !== normPartNo(l.part_number)) {
                             update(l.key, { part_number, item_id: null, checked: false, match: "none",
                               alternatives: l.item_id ? [l.item_id, ...l.alternatives] : l.alternatives });
                           } else update(l.key, { part_number });
@@ -124,7 +125,7 @@ export function PurchaseTable({ lines, items, quantities, update, choose, remove
                       </span>
                       {item && !manual && <p className="break-words font-medium">{itemLabel(item)} {item.part_number && `· ${item.part_number}`}</p>}
                       {l.item_id && !item && <p>Loading catalog part…</p>}
-                      {item && <p>Stock {item.qty} → {item.qty + added} · Current MRP {rupees(item.mrp)}</p>}
+                      {item && <p className={item.qty + added < 0 ? "font-semibold text-red-700" : ""}>Stock {item.qty} → {item.qty + added} · Current MRP {rupees(item.mrp)}</p>}
                       {!l.item_id && !ambiguous && <p>{l.description.trim() && l.mrp !== null
                         ? `+${added} pcs on confirmation` : "Enter a name and MRP or find a part."}</p>}
                       {l.line_text && <details><summary className="cursor-pointer text-slate-500">Scanned text</summary>
@@ -140,7 +141,7 @@ export function PurchaseTable({ lines, items, quantities, update, choose, remove
                     </div>
                     <div className="flex items-center gap-3 text-xs font-semibold">
                       <button className="min-h-8 text-emerald-800" onClick={() => choose(l.key)}>{l.item_id ? "Change part" : "Find part"}</button>
-                      <button className="min-h-8 text-red-700" onClick={() => remove(l.key)} aria-label={`Remove line ${row}`}>Remove</button>
+                      {!editing && <button className="min-h-8 text-red-700" onClick={() => remove(l.key)} aria-label={`Remove line ${row}`}>Remove</button>}
                     </div>
                   </div>
                 </td>

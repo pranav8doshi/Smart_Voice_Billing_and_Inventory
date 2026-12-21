@@ -117,14 +117,7 @@ async function fetchItems(query: string, signal: AbortSignal) {
   const { data, error } = await searchCatalog(sb, query, signal);
   if (error) throw error;
   const list = ((data ?? []) as ItemInfo[]).map(toItemInfo);
-  // Older installations may still need a separate MRP lookup.
-  const missing = list.filter(item => !Number.isFinite(item.mrp));
-  if (missing.length && !signal.aborted) {
-    const prices = await sb.from("items").select("id, mrp").in("id", missing.map(x => x.id)).abortSignal(signal);
-    if (prices.error) throw prices.error;
-    const mrp = new Map((prices.data ?? []).map(r => [Number(r.id), Number(r.mrp)]));
-    for (const item of missing) item.mrp = mrp.get(item.id) ?? 0;
-  }
+  if (list.some(item => !Number.isFinite(item.mrp))) throw new Error("Missing MRP. Check the item in Stock.");
   return list;
 }
 

@@ -12,20 +12,15 @@ type BillRow = {
   bill_no?: number | null; bill_date?: string | null; balance_after?: number | null;
 };
 
-async function fetchBills(term: string, signal: AbortSignal) {
-  const run = (cols: string, numberCol: "bill_no" | "id") => {
-    let query = supabaseBrowser().from("bills").select(cols).order("created_at", { ascending: false }).limit(100);
-    if (/^\d+$/.test(term)) query = query.or(`${numberCol}.eq.${term},customer_phone.ilike.%${term}%`);
-    else if (term) query = query.ilike("customer_name", `%${term.replace(/[%_,()]/g, "")}%`);
-    return query.abortSignal(signal);
-  };
-  let result = await run("id, total, payment_mode, customer_name, created_at, bill_no, bill_date, balance_after", "bill_no");
-  // Only retry legacy schemas when PostgreSQL reports a missing column.
-  if (result.error?.code === "42703" && !signal.aborted) {
-    result = await run("id, total, payment_mode, customer_name, created_at", "id");
-  }
+async function fetchBills(term: string, signal: AbortSignal): Promise<BillRow[]> {
+  let query = supabaseBrowser().from("bills")
+    .select("id, total, payment_mode, customer_name, created_at, bill_no, bill_date, balance_after")
+    .order("created_at", { ascending: false }).limit(100);
+  if (/^\d+$/.test(term)) query = query.or(`bill_no.eq.${term},customer_phone.ilike.%${term}%`);
+  else if (term) query = query.ilike("customer_name", `%${term.replace(/[%_,()]/g, "")}%`);
+  const result = await query.abortSignal(signal);
   if (result.error) throw result.error;
-  return (result.data ?? []) as unknown as BillRow[];
+  return result.data ?? [];
 }
 
 export default function BillsPage() {

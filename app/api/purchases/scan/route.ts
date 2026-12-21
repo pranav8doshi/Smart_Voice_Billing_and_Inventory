@@ -64,7 +64,7 @@ export async function POST(req: Request) {
     let duplicate = false;
     if (scan.invoice_no.trim()) {
       const { data: dup, error: duplicateError } = await db.from("purchases").select("id")
-        .eq("supplier_norm", supplierNorm).ilike("invoice_no", scan.invoice_no.trim()).limit(1);
+        .eq("supplier_norm", supplierNorm).is("cancelled_at", null).ilike("invoice_no", scan.invoice_no.trim()).limit(1);
       if (duplicateError) throw duplicateError;
       duplicate = (dup ?? []).length > 0;
     }

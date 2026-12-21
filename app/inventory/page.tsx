@@ -33,9 +33,8 @@ function DesktopStock({ isOwner }: { isOwner: boolean }) {
         <h1 className="mr-4 text-2xl font-semibold tracking-tight text-slate-900">Stock</h1>
         {isOwner && (
           <>
-            <Link href="/inventory/purchase" className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800"><Icon name="inbox" size={18} /> Stock in from supplier bill</Link>
             <Link href="/inventory/excel" className={link}><Icon name="table" size={18} /> Excel import / export</Link>
-            <Link href="/inventory/quantity" className={link}><Icon name="numbers" size={18} /> Edit quantities</Link>
+            <Link href="/inventory/bulk" className={link}><Icon name="edit" size={18} /> Edit stock information</Link>
           </>
         )}
       </div>
@@ -81,14 +80,10 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
       <div className="space-y-3 px-4">
         {isOwner && (
           <div className="space-y-2">
-            <Link href="/inventory/purchase" className="btn-primary w-full"><Icon name="inbox" size={18} /> Stock in from supplier bill</Link>
-            <div className="grid grid-cols-2 gap-2">
-              <Link href="/inventory/quantity" className="btn-secondary !px-3 text-sm"><Icon name="numbers" size={18} /> Edit quantities</Link>
-              <Link href="/inventory/excel" className="btn-secondary !px-3 text-sm"><Icon name="table" size={18} /> Excel import / export</Link>
-            </div>
+            <button className="btn-primary w-full" onClick={() => setAdding(true)}>＋ Add new item</button>
             <div className="grid grid-cols-2 gap-2">
               <Link href="/inventory/bulk" className="btn-secondary !px-3 text-sm"><Icon name="edit" size={18} /> Edit stock information</Link>
-              <button className="btn-secondary !px-3 text-sm" onClick={() => setAdding(true)}>＋ Add new item</button>
+              <Link href="/inventory/excel" className="btn-secondary !px-3 text-sm"><Icon name="table" size={18} /> Excel import / export</Link>
             </div>
           </div>
         )}

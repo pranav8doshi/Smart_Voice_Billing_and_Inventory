@@ -101,8 +101,8 @@ function BulkEditor() {
         </div>
         <p className="text-xs text-slate-500">
           {mode === "count"
-            ? "Type how many are on the shelf. Leave a box empty to keep it as is."
-            : "Type how many arrived from the supplier. It is added to current stock."}
+            ? "Enter the shelf count or use − and +. Blank quantities stay unchanged."
+            : "Enter the quantities to add to current stock."}
         </p>
 
         <input className="input" placeholder="Search company, part, model…" value={q}
@@ -126,11 +126,13 @@ function BulkEditor() {
             {visible.slice(0, limit).map((r) => {
               const e = edits.get(r.id) ?? {};
               const value = mode === "count" ? e.count ?? "" : e.add ?? "";
+              const current = value === "" ? r.qty : Number(value);
+              const step = (delta: number) => setEdit(r.id, { count: String(Math.max(0, current + delta)) });
               const after = e.count != null ? Number(e.count) : e.add != null ? r.qty + Number(e.add) : null;
               return (
                 <li key={r.id} className={`px-3 py-2 ${edits.has(r.id) ? "bg-amber-50" : ""}`}>
-                  <div className="flex items-center gap-3">
-                    <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1 max-sm:basis-full">
                       <p className="truncate text-sm font-medium">{itemLabel(r)}</p>
                       <p className="text-xs text-slate-500">
                         {r.part_number ? `${r.part_number} · ` : ""}now <b className={r.qty <= 0 ? "text-red-600" : ""}>{r.qty}</b>
@@ -139,8 +141,11 @@ function BulkEditor() {
                         {mode === "add" && e.count && <span className="text-amber-700"> · counted {e.count}</span>}
                       </p>
                     </div>
+                    {mode === "count" && <button className="stepper !size-11 shrink-0"
+                      aria-label={`Decrease count for ${itemLabel(r)}`} disabled={busy || !Number.isInteger(current) || current <= 0}
+                      onClick={() => step(-1)}>−</button>}
                     <input
-                      className="input !min-h-11 w-20 shrink-0 !px-2 text-center"
+                      className="input !min-h-11 !w-20 shrink-0 !px-2 text-center"
                       inputMode="numeric"
                       enterKeyHint="next"
                       placeholder={mode === "count" ? String(r.qty) : "+0"}
@@ -150,7 +155,10 @@ function BulkEditor() {
                         ? { count: ev.target.value }
                         : { add: ev.target.value })}
                     />
-                    <button className="h-11 w-11 shrink-0 rounded-xl border border-slate-300 text-lg active:bg-slate-100"
+                    {mode === "count" && <button className="stepper !size-11 shrink-0"
+                      aria-label={`Increase count for ${itemLabel(r)}`} disabled={busy || !Number.isInteger(current) || current >= 2_147_483_647}
+                      onClick={() => step(1)}>+</button>}
+                    <button className="ml-auto h-11 w-11 shrink-0 rounded-xl border border-slate-300 text-lg active:bg-slate-100"
                       aria-label={`Edit all details of ${r.brand} ${r.description}`} title="Edit all details"
                       onClick={() => setDetailsFor(r.id)}>✎</button>
                   </div>

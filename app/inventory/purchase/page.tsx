@@ -90,7 +90,7 @@ function SupplierBill() {
         <h1 className="page-title">{step.scan ? "Review supplier bill" : "Type in supplier bill"}</h1>
         {step.scan && (
           <p className="px-4 pb-3 text-sm text-slate-600">
-            Check each line against the original. Only selected lines will update stock, names, MRP and discounts after you confirm.
+            Check the selected lines. Confirming updates stock and catalog details.
           </p>
         )}
         <PurchaseEditor scan={step.scan} previews={step.previews} pdf={files[0]?.type === "application/pdf"}
@@ -117,14 +117,14 @@ function SupplierBill() {
   return (
     <div className="space-y-4 px-4">
       <div className="flex items-center justify-between pt-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Stock in from supplier bill</h1>
-        <Link href="/inventory/purchases" className="text-sm text-slate-500 underline">History</Link>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">New supplier bill</h1>
+        <Link href="/inventory/purchases" className="text-sm text-slate-500 underline">Supplier Bills</Link>
       </div>
 
       <section className="card space-y-3">
         <h2 className="font-semibold"><Icon name="camera" size={18} className="inline text-emerald-700" /> Photo or PDF of the bill</h2>
         <p className="text-sm text-slate-600">
-          Take a photo, choose up to {SUPPLIER_BILL_MAX_FILES} photos in page order, or upload one PDF. Review each item before adding stock.
+          One PDF or up to {SUPPLIER_BILL_MAX_FILES} photos in page order.
         </p>
         <div className="grid grid-cols-2 gap-2">
           <label className="btn-secondary cursor-pointer">
@@ -167,9 +167,9 @@ function SupplierBill() {
       </section>
 
       <section className="card space-y-2">
-        <h2 className="font-semibold"><Icon name="keyboard" size={18} className="inline text-sky-700" /> Type it in</h2>
-        <p className="text-sm text-slate-600">No photo, or AI couldn&apos;t read it? Search each part and enter the quantity.</p>
-        <button className="btn-secondary w-full" disabled={reading} onClick={() => setStep({ kind: "review", scan: null, previews: [] })}>Enter manually</button>
+        <button className="btn-secondary w-full" disabled={reading} onClick={() => setStep({ kind: "review", scan: null, previews: [] })}>
+          <Icon name="keyboard" size={18} /> Enter manually
+        </button>
       </section>
     </div>
   );

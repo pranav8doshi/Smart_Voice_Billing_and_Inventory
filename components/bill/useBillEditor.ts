@@ -136,11 +136,9 @@ export function useBillEditor(sessionId?: string) {
   const [error, setError] = useState<string | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
 
-  const [dbOutdated, setDbOutdated] = useState(false); // migration 0010 not installed in Supabase yet
   const fetchNextBillNo = useCallback(() => {
     supabaseBrowser().rpc("next_bill_no").then(({ data, error: err }) => {
-      if (err) setDbOutdated(true);
-      else if (data != null) setSuggestedBillNo(String(data));
+      setSuggestedBillNo(err || data == null ? "Automatic" : String(data));
     });
   }, []);
   useEffect(() => {
@@ -313,12 +311,6 @@ export function useBillEditor(sessionId?: string) {
   /** Add an item (or +1 if it's already on the bill), or put it on the line being changed. Returns the line key. */
   function pickItem(item: ItemInfo, targetKey: string | null = picker?.lineKey ?? null): string {
     setItems((prev) => new Map(prev).set(item.id, { ...(prev.get(item.id) ?? {}), ...item }));
-    // Older search results may not carry MRP (before migration 0012); fetch it so prices are right.
-    if (item.mrp === undefined || Number.isNaN(item.mrp)) {
-      supabaseBrowser().from("items").select("mrp").eq("id", item.id).maybeSingle().then(({ data }) => {
-        if (data) setItems((prev) => new Map(prev).set(item.id, { ...(prev.get(item.id) ?? item), mrp: Number(data.mrp ?? 0) }));
-      });
-    }
     setPicker(null);
     if (targetKey) {
       update(targetKey, { item_id: item.id, unit_price: null, disc: null, rate: null, priceText: undefined, rateText: undefined, checked: true, group: "added" });
@@ -482,7 +474,7 @@ export function useBillEditor(sessionId?: string) {
     customerAddress, setCustomerAddress, pkgFwd, setPkgFwd, roundOff, setRoundOff, roundNum,
     prevOverride, setPrevOverride, prevBalance, prevUsed,
     payable, received, setReceivedOverride, lookupMessage, mismatch, incompleteMobile,
-    billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
+    billNo, setBillNo, suggestedBillNo, billDate, setBillDate,
     picker, setPicker, busy, error, showTranscript, setShowTranscript,
     billLines, total, totalQty, grand, balanceAfter,
     include, update, pickItem, chooseAlternative, removeLine, cancelBill, retry, submit,

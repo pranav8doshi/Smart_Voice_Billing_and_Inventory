@@ -1,5 +1,5 @@
 "use client";
-import { PaymentSummary } from "@/components/bill/PaymentSummary";
+import { PaymentSummary, PreviousBalance } from "@/components/bill/PaymentSummary";
 import { needsMobile } from "@/lib/validation";
 import { Icon } from "@/components/Icon";
 import { itemLabel, rupees, stockLabel, voiceOptionLabel } from "@/lib/format";
@@ -27,8 +27,8 @@ function MobileBillView({ bill }: { bill: BillState }) {
     sessionId, isOwner, session, items, grouped, processing, submitted, payment, setPayment,
     customerId, selectCustomer, clearCustomer, onCustomerNameChange, onCustomerPhoneChange,
     customerName, customerPhone, customerAddress, setCustomerAddress,
-    pkgFwd, setPkgFwd, roundOff, setRoundOff, prevOverride, setPrevOverride,
-    prevBalance, billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
+    pkgFwd, setPkgFwd, roundOff, setRoundOff,
+    billNo, setBillNo, suggestedBillNo, billDate, setBillDate,
     picker, setPicker, busy, error, showTranscript, setShowTranscript, billLines, total, grand,
     include, update, pickItem, chooseAlternative, removeLine, cancelBill, retry, submit,
   } = bill;
@@ -129,12 +129,6 @@ function MobileBillView({ bill }: { bill: BillState }) {
           <button className="btn-secondary w-full" onClick={() => setPicker({ lineKey: null })}>Search parts</button>
 
           <div className="card mt-4 space-y-3">
-            {dbOutdated && (
-              <p className="rounded-lg bg-red-50 p-2 text-sm text-red-800">
-                ⚠ Database update missing: Bill No, Date, Address, Previous balance and Pkg.&amp;Fwd. won&apos;t be saved.
-                {isOwner ? " Run supabase/migrations/0010_bill_print_and_balance.sql in the Supabase SQL Editor." : " Please tell the owner."}
-              </p>
-            )}
             <div className="grid grid-cols-2 gap-2">
               <label className="block text-sm">Bill No
                 <input className="input mt-1" inputMode="numeric" value={billNo ?? ""}
@@ -175,11 +169,6 @@ function MobileBillView({ bill }: { bill: BillState }) {
             />
             <input className="input" placeholder="Address (optional)"
               value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} />
-            {prevBalance != null && prevBalance !== 0 && (
-              <p className={`rounded-lg px-3 py-2 text-sm ${prevBalance > 0 ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`}>
-                Previous balance: <b>{rupees(prevBalance)}</b>{prevBalance < 0 ? " (advance)" : " due"}
-              </p>
-            )}
           </div>
 
           {/* Bill summary, same as the bottom of the printed bill */}
@@ -203,22 +192,7 @@ function MobileBillView({ bill }: { bill: BillState }) {
           </div>
           <div className="card mt-4 space-y-2 text-sm">
             <h3 className="text-xs font-semibold text-slate-500 uppercase">Payment Summary</h3>
-            {isOwner ? (
-              <label className="flex items-center justify-between gap-3">
-                <span>Previous balance ₹
-                  {prevOverride !== null && prevBalance != null && Number(prevOverride) !== prevBalance && (
-                    <button type="button" className="ml-2 text-xs text-emerald-700 underline" onClick={() => setPrevOverride(null)}>
-                      use {rupees(prevBalance)}
-                    </button>
-                  )}
-                </span>
-                <input className="input !min-h-10 w-32 text-right" inputMode="decimal" placeholder="0"
-                  value={prevOverride ?? (prevBalance ? String(prevBalance) : "")}
-                  onChange={(e) => setPrevOverride(e.target.value)} />
-              </label>
-            ) : (prevBalance ?? 0) !== 0 && (
-              <div className="flex justify-between"><span>Previous balance</span><span>{rupees(prevBalance ?? 0)}</span></div>
-            )}
+            <PreviousBalance bill={bill} />
             <PaymentSummary bill={bill} />
           </div>
         </div>

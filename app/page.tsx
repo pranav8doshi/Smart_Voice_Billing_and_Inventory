@@ -35,13 +35,9 @@ export default function HomePage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [router]);
 
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-
   return (
     <div className="px-4 lg:px-6">
       <div className="pt-6 pb-4">
-        <p className="text-sm text-slate-500">{greeting}, {profile.name.split(" ")[0]}</p>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">New Bill</h1>
       </div>
 
@@ -51,7 +47,7 @@ export default function HomePage() {
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700"><Icon name="mic" size={18} /></span>
             <div>
               <h2 className="text-[15px] font-semibold text-slate-900">Voice bill</h2>
-              <p className="text-sm text-slate-500">Record the customer — parts are found for you</p>
+              <p className="text-sm text-slate-500">Record an order and review the parts</p>
             </div>
           </div>
           <Recorder />
@@ -61,16 +57,11 @@ export default function HomePage() {
           <div className="flex items-center gap-2.5">
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-700"><Icon name="keyboard" size={18} /></span>
             <div>
-              <h2 className="text-[15px] font-semibold text-slate-900">Bill without recording</h2>
+              <h2 className="text-[15px] font-semibold text-slate-900">Keyboard bill</h2>
               <p className="text-sm text-slate-500">Search parts and type quantities</p>
             </div>
           </div>
-          <ol className="my-5 hidden space-y-2 text-sm text-slate-600 lg:block">
-            <li className="flex gap-2"><span className="badge-neutral !normal-case">1</span>Type a part number or name, press Enter</li>
-            <li className="flex gap-2"><span className="badge-neutral !normal-case">2</span>Enter the quantity, Enter again for the next part</li>
-            <li className="flex gap-2"><span className="badge-neutral !normal-case">3</span>Press F10 to save and print</li>
-          </ol>
-          <Link href="/bill/new" className="btn-secondary mt-4 w-full lg:mt-auto lg:border-emerald-700 lg:bg-emerald-700 lg:text-white lg:hover:bg-emerald-800">
+          <Link href="/bill/new" className="btn-secondary mt-4 w-full lg:my-auto lg:border-emerald-700 lg:bg-emerald-700 lg:text-white lg:hover:bg-emerald-800">
             <Icon name="keyboard" size={18} /> Start keyboard bill <kbd className="kbd ml-1 hidden !border-white/30 !bg-white/10 !text-white lg:inline">F2</kbd>
           </Link>
         </section>

@@ -1,6 +1,8 @@
 "use client";
 import { validAmount } from "@/lib/validation";
 import { PurchaseTable, type DraftLine } from "./PurchaseTable";
+import { PurchaseChanges } from "./PurchaseChanges";
+import { correctedRow, savedLines, stockChanges, type Purchase } from "@/lib/inventory/purchaseEdit";
 import { useEffect, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { rupees } from "@/lib/format";
@@ -13,21 +15,24 @@ export type ScanResult = {
   lines: PurchaseLine[]; duplicate: boolean; model_used: string; file_paths: string[];
 };
 
-/** Review a scanned supplier bill, or type one in (scan = null), then add everything to stock. */
-export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
+/** Review a draft or correct a saved bill without posting the original stock again. */
+export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCancel }: {
+  existing?: Purchase;
   previews: string[];
   pdf: boolean;
   scan: ScanResult | null;
   onSaved: (summary: { id: number; items: number; units: number; total: number }) => void;
   onCancel: () => void;
 }) {
-  const [supplier, setSupplier] = useState(scan?.supplier_name ?? "");
-  const [invoiceNo, setInvoiceNo] = useState(scan?.invoice_no ?? "");
-  const [invoiceDate, setInvoiceDate] = useState(scan?.invoice_date || new Date().toISOString().slice(0, 10));
-  const [billTotal, setBillTotal] = useState(scan?.bill_total ? String(scan.bill_total) : "");
-  const [lines, setLines] = useState<DraftLine[]>(() => (scan?.lines ?? []).map((l) => ({ ...l, edited: false })));
+  const initial = existing ?? scan;
+  const [supplier, setSupplier] = useState(initial?.supplier_name ?? "");
+  const [invoiceNo, setInvoiceNo] = useState(initial?.invoice_no ?? "");
+  const [invoiceDate, setInvoiceDate] = useState(existing ? existing.invoice_date ?? "" : scan?.invoice_date || new Date().toISOString().slice(0, 10));
+  const [billTotal, setBillTotal] = useState(String(initial?.bill_total ?? ""));
+  const [initialLines] = useState(() => existing ? savedLines(existing) : scan?.lines ?? []);
+  const [lines, setLines] = useState<DraftLine[]>(() => initialLines.map(l => ({ ...l, edited: false })));
   const [items, setItems] = useState<Map<number, ItemInfo>>(new Map());
-  const [updateCost, setUpdateCost] = useState(true);
+  const [updateCost, setUpdateCost] = useState(existing?.updated_cost ?? true);
   const [picker, setPicker] = useState<{ lineKey: string | null } | null>(null);
   const [showOriginal, setShowOriginal] = useState(true);
   const [page, setPage] = useState(0);
@@ -40,7 +45,7 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
 
   // Item labels for the scanned lines + supplier names for autocomplete (once).
   useEffect(() => {
-    const ids = Array.from(new Set((scan?.lines ?? []).flatMap((l) => [...(l.item_id ? [l.item_id] : []), ...l.alternatives])));
+    const ids = Array.from(new Set(initialLines.flatMap((l) => [...(l.item_id ? [l.item_id] : []), ...l.alternatives])));
     if (ids.length) {
       supabaseBrowser().from("items")
         .select("id, brand, description, vehicle_models, part_number, mrp, qty, min_qty").in("id", ids)
@@ -52,7 +57,7 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
     }
     supabaseBrowser().from("purchases").select("supplier_name").order("created_at", { ascending: false }).limit(200)
       .then(({ data }) => setSuppliers(Array.from(new Set((data ?? []).map((d) => d.supplier_name)))));
-  }, [scan]);
+  }, [initialLines]);
 
   function update(key: string, patch: Partial<DraftLine>) {
     setLines(ls => ls.map(l => l.key === key ? { ...l, ...patch, edited: true } : l));
@@ -61,6 +66,9 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
 
   const saving = lines.filter(l => l.checked);
   const { quantities, units, total: linesTotal } = purchaseSummary(lines);
+  const changes = existing && stockChanges(existing, lines);
+  const deltas = changes ? new Map([...changes].map(([key, change]) => [key, change.delta])) : quantities;
+  const hasOriginal = previews.length > 0;
   const skipped = lines.length - saving.length;
   const billTotalNum = Number(billTotal) || 0;
   const mismatch = billTotal !== "" && Math.abs(billTotalNum - linesTotal) > 0.005;
@@ -68,7 +76,15 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
   function pick(item: ItemInfo) {
     setItems((prev) => new Map(prev).set(item.id, item));
     const target = picker?.lineKey;
-    if (target) update(target, { item_id: item.id, checked: true });
+    if (existing) {
+      const part = { item_id: item.id, description: item.description, part_number: item.part_number ?? "",
+        brand: item.brand, checked: true, match: "manual" as const };
+      if (target) update(target, part);
+      else setLines(ls => [...ls, {
+        ...part, key: crypto.randomUUID(), qty: 1, rate: null, mrp: item.mrp, discount_pct: null, confidence: "high",
+        alternatives: [], supplier_code: "", code_key: "", line_text: "", edited: true,
+      }]);
+    } else if (target) update(target, { item_id: item.id, checked: true });
     else {
       const existing = lines.find((l) => l.item_id === item.id && l.match === "manual");
       if (existing) update(existing.key, { qtyText: undefined, qty: existing.qty + 1, checked: true });
@@ -85,6 +101,7 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
     setErr(null);
     if (!supplier.trim()) return setErr("Enter the supplier name.");
     if (saving.length === 0) return setErr("Tick at least one item.");
+    if (existing && saving.some(l => !l.description.trim())) return setErr("Enter a part name for every selected line.");
     const missing = saving.find(l => !l.item_id && (l.match !== "none" || !l.description.trim() || l.mrp === null));
     if (missing) return setErr(`Line ${lines.indexOf(missing) + 1} needs a catalog match or a new part name and MRP.`);
     if (billTotal && !validAmount(billTotal)) return setErr("Enter a non-negative invoice total with up to two decimal places.");
@@ -104,21 +121,25 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
   async function save() {
     if (busy) return;
     setBusy(true);
-    const { data, error } = await supabaseBrowser().rpc("record_purchase", {
-      ...(scan && { import_catalog: true }),
-      payload: {
-        supplier_name: supplier.trim(),
-        invoice_no: invoiceNo.trim(),
-        invoice_date: invoiceDate,
-        bill_total: billTotal,
+    const payload = {
+      supplier_name: supplier.trim(),
+      invoice_no: invoiceNo.trim(),
+      invoice_date: invoiceDate,
+      bill_total: billTotal,
+      ...(existing ? { original_line_count: initialLines.length } : {
         source: scan ? "scan" : "manual",
         file_paths: scan?.file_paths ?? [],
         model_used: scan?.model_used ?? null,
-        update_cost: updateCost,
-        allow_duplicate: duplicate,
-        lines: saving.map(l => purchaseRow(l, l.match === "manual" ? "manual" : l.edited ? "ai_edited" : "ai_correct")),
-      },
-    });
+      }),
+      update_cost: updateCost,
+      allow_duplicate: duplicate,
+      lines: saving.map(l => existing ? correctedRow(l, existing) :
+        purchaseRow(l, l.match === "manual" ? "manual" : l.edited ? "ai_edited" : "ai_correct")),
+    };
+    const db = supabaseBrowser();
+    const { data, error } = existing
+      ? await db.rpc("revise_purchase", { p_id: existing.id, p_revision: existing.revision, payload })
+      : await db.rpc("record_purchase", { ...(scan && { import_catalog: true }), payload });
     setBusy(false);
     if (error) {
       if (error.message.includes("DUPLICATE")) return setDuplicate(true);
@@ -153,23 +174,23 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
 
       <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Bill items <span className="text-sm font-normal text-slate-500">{saving.length} of {lines.length} selected</span></h2>
-        {scan && <button className="min-h-10 text-sm font-semibold text-emerald-800" aria-expanded={showOriginal}
+        {hasOriginal && <button className="min-h-10 text-sm font-semibold text-emerald-800" aria-expanded={showOriginal}
           onClick={() => setShowOriginal(!showOriginal)}>{showOriginal ? "Hide original" : "Show original"}</button>}
       </div>
-      <div className={`mx-4 mt-2 grid items-start gap-3 ${scan && showOriginal ? "xl:grid-cols-[minmax(682px,2fr)_minmax(0,1fr)]" : ""}`}>
+      <div className={`mx-4 mt-2 grid items-start gap-3 ${hasOriginal && showOriginal ? "xl:grid-cols-[minmax(682px,2fr)_minmax(0,1fr)]" : ""}`}>
         <div className="min-w-0">
-          <PurchaseTable lines={lines} items={items} quantities={quantities} update={update}
+          <PurchaseTable lines={lines} items={items} quantities={deltas} editing={!!existing} update={update}
             choose={lineKey => setPicker({ lineKey })} remove={key => setLines(ls => ls.filter(l => l.key !== key))} />
           <div className="mt-3 flex flex-wrap gap-2">
             <button className="btn-secondary flex-1" onClick={() => setPicker({ lineKey: null })}>＋ Add item</button>
-            {scan && <button className="btn-secondary flex-1" onClick={() => setLines(ls => [...ls, {
+            {initial && <button className="btn-secondary flex-1" onClick={() => setLines(ls => [...ls, {
               key: crypto.randomUUID(), item_id: null, qty: 1, rate: null, checked: true, confidence: "high", match: "none",
               part_number: "", description: "", brand: "", mrp: null, discount_pct: null, alternatives: [],
               supplier_code: "", code_key: "", line_text: "", edited: true,
             }])}>＋ New part</button>}
           </div>
         </div>
-        {scan && showOriginal && (
+        {hasOriginal && showOriginal && (
           <aside className="card row-start-1 min-w-0 p-2 xl:sticky xl:top-16 xl:col-start-2">
             <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2 text-sm font-semibold">
               Original bill
@@ -212,15 +233,17 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
         <h2 id="confirm-title" className="text-lg font-semibold">{duplicate ? "Bill already added" : "Confirm stock changes"}</h2>
         <p className="break-words text-sm">{supplier} {invoiceNo && `· #${invoiceNo}`}</p>
         <p className="font-semibold">{saving.length} {saving.length === 1 ? "line" : "lines"} · {units} pcs · {rupees(linesTotal)}</p>
-        {skipped > 0 && <p className="text-sm text-amber-800">{skipped} unselected {skipped === 1 ? "line" : "lines"} will be skipped.</p>}
+        {skipped > 0 && <p className="text-sm text-amber-800">{skipped} unselected {skipped === 1 ? "line" : "lines"} will be {existing ? "excluded from this bill" : "skipped"}.</p>}
+        {changes && <PurchaseChanges changes={changes} items={items} />}
+        {existing && <p className="text-sm text-slate-600">Newer prices are protected. Name and number edits only affect this bill.</p>}
         {mismatch && <p className="text-sm text-amber-800">The entered bill total is {rupees(billTotalNum)}.</p>}
-        {scan && saving.some(l => !l.item_id) && <p className="text-sm">Missing parts will be created in the catalog.</p>}
+        {initial && saving.some(l => !l.item_id) && <p className="text-sm">Missing parts will be created in the catalog.</p>}
         {scan && quantities.size < saving.length && <p className="text-sm">The last selected line for each repeated part sets its current prices.</p>}
-        {duplicate && <p role="alert" className="text-sm text-red-800">This supplier and bill number were already saved. Continuing adds the stock twice.</p>}
+        {duplicate && <p role="alert" className="text-sm text-red-800">This supplier and bill number were already saved. {existing ? "Check the other bill before continuing." : "Continuing adds the stock twice."}</p>}
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary flex-1" disabled={busy} onClick={() => confirmDialog.current?.close()}>Back</button>
           <button className={duplicate ? "btn-danger" : "btn-primary"} disabled={busy} onClick={save}>
-            {busy ? "Saving…" : duplicate ? "Add again anyway" : "Confirm & add stock"}
+            {busy ? "Saving…" : existing ? duplicate ? "Save anyway" : "Save changes" : duplicate ? "Add again anyway" : "Confirm & add stock"}
           </button>
         </div>
       </dialog>
@@ -228,7 +251,7 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
       <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0 lg:left-(--sidebar-width) z-10 border-t border-slate-200 bg-white p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
         <div className="mx-auto max-w-6xl space-y-2">
           {mismatch && (
-            <p className="text-xs text-amber-800">⚠ Items total {rupees(linesTotal)} ≠ bill total {rupees(billTotalNum)} (tax/discount, or a misread line?)</p>
+            <p className="text-xs text-amber-800">⚠ Items {rupees(linesTotal)} ≠ bill {rupees(billTotalNum)}. Check tax and discounts.</p>
           )}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="h-5 w-5 accent-emerald-700" checked={updateCost} onChange={(e) => setUpdateCost(e.target.checked)} />
@@ -240,9 +263,9 @@ export function PurchaseEditor({ scan, previews, pdf, onSaved, onCancel }: {
               <b>{saving.length}/{lines.length}</b> lines · <b>{units}</b> pcs
               <span className="block text-xs text-slate-500">{rupees(linesTotal)}</span>
             </div>
-            <button className="btn-secondary !min-h-11 max-sm:px-3" onClick={onCancel} disabled={busy}>Cancel</button>
+            <button className="btn-secondary !min-h-11 max-sm:px-3" onClick={onCancel} disabled={busy}>{existing ? "Discard" : "Cancel"}</button>
             <button className="btn-primary !min-h-11 max-sm:px-3" onClick={review} disabled={busy || saving.length === 0}>
-              Review total
+              {existing ? "Review changes" : "Review total"}
             </button>
           </div>
         </div>

@@ -1,5 +1,5 @@
 "use client";
-import { PaymentSummary } from "@/components/bill/PaymentSummary";
+import { PaymentSummary, PreviousBalance } from "@/components/bill/PaymentSummary";
 import { balanceLabel } from "@/lib/payments";
 import { needsMobile } from "@/lib/validation";
 import { Icon } from "@/components/Icon";
@@ -31,8 +31,8 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
     sessionId, isOwner, session, lines, items, processing, submitted, payment, setPayment,
     customerId, selectCustomer, clearCustomer, onCustomerNameChange, onCustomerPhoneChange,
     customerName, customerPhone, customerAddress, setCustomerAddress,
-    pkgFwd, setPkgFwd, roundOff, setRoundOff, prevOverride, setPrevOverride,
-    prevBalance, billNo, setBillNo, suggestedBillNo, billDate, setBillDate, dbOutdated,
+    pkgFwd, setPkgFwd, roundOff, setRoundOff,
+    billNo, setBillNo, suggestedBillNo, billDate, setBillDate,
     picker, setPicker, busy, error, showTranscript, setShowTranscript, billLines, total, grand,
     include, update, pickItem, chooseAlternative, removeLine, cancelBill, retry, submit,
   } = bill;
@@ -73,12 +73,6 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
         </p>
       </div>
 
-      {dbOutdated && (
-        <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-red-800">
-          ⚠ Database update missing: Bill No, Date, Address, Previous balance and Pkg.&amp;Fwd. won&apos;t be saved.
-          {isOwner ? " Run supabase/migrations/0010_bill_print_and_balance.sql in the Supabase SQL Editor." : " Please tell the owner."}
-        </p>
-      )}
       {processing && (
         <p className="flex items-center gap-2 rounded border border-slate-200 bg-white px-3 py-2">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" /> Finding parts in the recording…
@@ -218,18 +212,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
 
         <div className="space-y-1 rounded-lg border border-slate-300 bg-white px-2 py-1">
           <p className="text-xs font-semibold text-slate-500 uppercase">Payment Summary</p>
-          <div className="flex items-center justify-between gap-2">
-            <span>Previous Balance
-              {isOwner && prevOverride !== null && prevBalance != null && Number(prevOverride) !== prevBalance && (
-                <button className="ml-1 text-[11px] text-emerald-700 underline" onClick={() => setPrevOverride(null)}>use {money(prevBalance)}</button>
-              )}
-            </span>
-            {isOwner ? (
-              <input className={`${field} max-w-28 text-right`} inputMode="decimal" placeholder="0"
-                value={prevOverride ?? (prevBalance ? String(prevBalance) : "")}
-                onChange={(e) => setPrevOverride(e.target.value)} />
-            ) : <span className="text-right">{money(prevBalance ?? 0)}</span>}
-          </div>
+          <PreviousBalance bill={bill} />
           <PaymentSummary bill={bill} showBalance={!!sessionId} />
         </div>
 

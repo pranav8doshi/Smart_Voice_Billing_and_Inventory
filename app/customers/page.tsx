@@ -3,6 +3,7 @@ import { MOBILE_HINT, mobileNumber, validAmount } from "@/lib/validation";
 import { useState } from "react";
 import { useCustomers } from "@/lib/useSearch";
 import { Icon } from "@/components/Icon";
+import { useAuth } from "@/components/AuthProvider";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { rupees } from "@/lib/format";
 
@@ -26,6 +27,7 @@ type FormState = {
 const EMPTY_FORM: FormState = { id: null, name: "", phone: "", address: "", balance: "0" };
 
 export default function CustomersPage() {
+  const isOwner = useAuth().profile.role === "owner";
   const [revision, setRevision] = useState(0);
   const [q, setQ] = useState("");
   const [form, setForm] = useState<FormState | null>(null);
@@ -62,7 +64,7 @@ export default function CustomersPage() {
 
     if (!name) return setError("Customer name is required.");
     if (!phone) return setError(MOBILE_HINT);
-    if (form.balance && !validAmount(form.balance, true)) return setError("Previous balance must be a valid number.");
+    if (isOwner && form.balance && !validAmount(form.balance, true)) return setError("Previous balance must be a valid number.");
 
     setBusy(true);
     setError(null);
@@ -72,7 +74,7 @@ export default function CustomersPage() {
       phone,
       address: address || null,
       customer_key: "p:" + phone,
-      balance: Math.round(bal * 100) / 100,
+      ...(isOwner && { balance: Math.round(bal * 100) / 100 }),
       updated_at: new Date().toISOString(),
     };
 
@@ -96,6 +98,7 @@ export default function CustomersPage() {
   }
 
   async function deleteCustomer(c: Customer) {
+    if (!isOwner) return;
     if (!window.confirm(`Delete customer "${c.name}"? Their past bills will remain untouched.`)) return;
     setPageError(null);
     const { error: err } = await supabaseBrowser().from("customers").delete().eq("id", c.id);
@@ -172,13 +175,13 @@ export default function CustomersPage() {
                           >
                             <Icon name="edit" size={14} /> Edit
                           </button>
-                          <button
+                          {isOwner && <button
                             type="button"
                             className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
                             onClick={() => deleteCustomer(c)}
                           >
                             <Icon name="trash" size={14} /> Delete
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -207,13 +210,13 @@ export default function CustomersPage() {
                     >
                       <Icon name="edit" size={14} /> Edit
                     </button>
-                    <button
+                    {isOwner && <button
                       type="button"
                       className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 text-xs font-medium text-red-700 hover:bg-red-50"
                       onClick={() => deleteCustomer(c)}
                     >
                       <Icon name="trash" size={14} /> Delete
-                    </button>
+                    </button>}
                   </div>
                 </li>
               ))}
@@ -278,7 +281,7 @@ export default function CustomersPage() {
               />
             </label>
 
-            <label className="block text-sm font-medium text-slate-700">
+            {isOwner && <label className="block text-sm font-medium text-slate-700">
               Previous Balance ₹ <span className="text-xs font-normal text-slate-400">(negative for advance)</span>
               <input
                 className="input mt-1"
@@ -287,7 +290,7 @@ export default function CustomersPage() {
                 value={form.balance}
                 onChange={(e) => setForm({ ...form, balance: e.target.value })}
               />
-            </label>
+            </label>}
 
             {error && <p className="text-sm text-red-700">{error}</p>}
 

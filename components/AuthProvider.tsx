@@ -108,37 +108,13 @@ function LoginForm() {
   }
 
   return (
-    <div className="grid min-h-dvh grid-cols-1 bg-slate-50 lg:grid-cols-[1.1fr_1fr]">
-      {/* Laptop: brand panel */}
-      <section className="relative hidden overflow-hidden bg-emerald-800 p-12 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-emerald-700/60" aria-hidden />
-        <div className="absolute -bottom-32 -left-20 h-80 w-80 rounded-full bg-emerald-900/50" aria-hidden />
-        <div className="relative flex items-center gap-3">
-          <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25">
-            <Icon name="mic" size={24} />
-          </span>
-          <span className="text-lg font-semibold tracking-tight">{APP_NAME}</span>
-        </div>
-        <div className="relative max-w-md space-y-5">
-          <h2 className="text-4xl leading-tight font-semibold tracking-tight">Speak the parts. Get the bill.</h2>
-          <ul className="space-y-3 text-emerald-50">
-            {["Voice billing in Hindi, Marathi and English", "Live stock with low-stock alerts", "Supplier bills read from a photo"].map((t) => (
-              <li key={t} className="flex items-center gap-3"><Icon name="check" size={18} className="text-emerald-300" />{t}</li>
-            ))}
-          </ul>
-        </div>
-        <p className="relative text-sm text-emerald-200">{SHOP_NAME}</p>
-      </section>
-
-      {/* Form */}
-      <section className="flex items-center justify-center p-6">
-        <form onSubmit={submit} className="w-full max-w-sm space-y-5">
-          <div className="space-y-3 text-center lg:text-left">
-            <div className="flex justify-center lg:hidden"><Logo size={48} /></div>
-            <div>
-              <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Welcome back</h1>
-              <p className="mt-1 text-[15px] text-slate-500">Log in to <span className="lg:hidden">{APP_NAME}</span><span className="hidden lg:inline">continue</span></p>
-            </div>
+    <div className="grid min-h-dvh place-items-center bg-slate-50 px-5 py-8">
+      <section className="w-full max-w-sm">
+        <form onSubmit={submit} className="space-y-5">
+          <div className="flex flex-col items-center gap-2 text-center">
+            <Logo size={44} />
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{SHOP_NAME}</h1>
+            <p className="text-sm text-slate-500">Log in to {APP_NAME}</p>
           </div>
           <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <label className="block text-sm font-medium text-slate-700">Email

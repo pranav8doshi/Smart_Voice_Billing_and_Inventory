@@ -3,6 +3,31 @@ import type { BillState } from "./useBillEditor";
 
 const money = (value: number) => "₹ " + value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+export function PreviousBalance({ bill }: { bill: Pick<BillState,
+  "isOwner" | "prevBalance" | "prevOverride" | "setPrevOverride" | "busy" | "processing" | "submitted" | "lookupMessage"> }) {
+  const { isOwner, prevBalance, prevOverride, setPrevOverride } = bill;
+  const editing = isOwner && prevOverride !== null;
+  const disabled = bill.busy || bill.processing || bill.submitted || !!bill.lookupMessage;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span>Previous balance</span>
+      <div className="ml-auto flex items-center gap-2">
+        {editing ? (
+          <input aria-label="Previous balance in rupees" className="input !w-28 !min-h-9 text-right"
+            inputMode="decimal" value={prevOverride} placeholder={String(prevBalance ?? 0)}
+            onFocus={e => e.target.select()} onChange={e => setPrevOverride(e.target.value)} disabled={disabled} />
+        ) : <span className="tabular-nums">{bill.lookupMessage ? "—" : money(prevBalance ?? 0)}</span>}
+        {isOwner && <button type="button" disabled={disabled}
+          className="min-h-9 text-xs font-semibold text-emerald-800 underline disabled:opacity-50"
+          aria-label={editing ? "Use automatic previous balance" : "Edit previous balance"}
+          onClick={() => setPrevOverride(editing ? null : String(prevBalance ?? 0))}>
+          {editing ? "Reset" : "Edit"}
+        </button>}
+      </div>
+    </div>
+  );
+}
+
 export function PaymentSummary({ bill, showBalance = true }: { bill: BillState; showBalance?: boolean }) {
   const { lookupMessage, mismatch, payable, received, balanceAfter, setReceivedOverride } = bill;
   if (lookupMessage) return (

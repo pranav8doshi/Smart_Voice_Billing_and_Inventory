@@ -58,6 +58,12 @@ export function AppHeader() {
           </div>
         </div>
         <div className="p-2">
+          {profile.role === "owner" && (
+            <Link href="/settings" onClick={e => e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
+              className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-slate-100">
+              <Icon name="users" size={18} /> Manage Team
+            </Link>
+          )}
           <button type="button" onClick={logout} disabled={busy}
             className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
             <Icon name="logout" size={18} />

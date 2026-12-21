@@ -39,15 +39,15 @@ Next.js 16 (App Router, TypeScript) · Tailwind v4 · Supabase (Postgres, Auth, 
 4. **Owner account (once)**: in Supabase → **Authentication → Users → Add user → Create new user**, enter the owner's email and password, and tick *Auto confirm*.
    - The first user becomes the **owner**. More owners can be added later in the app (Manage Team → Edit → Make owner).
    - Turn **off** "Allow new users to sign up" under **Authentication → Sign In / Providers**.
-   - Log in to the app with that email. Owners add staff logins in **Settings**. The app has no sign-up screen.
+   - Log in to the app with that email. Owners add staff logins from the profile menu under **Manage Team**. The app has no sign-up screen.
    - Locked out? See [RECOVERY.md](RECOVERY.md).
-5. **Stock**: items start at qty 0. Use **Stock → tap item → Stock in** to enter real counts.
+5. **Stock**: items start at qty 0. Use **Stock → Edit stock information → Set counted qty** for a physical count. Enter a number or use − and +, then **Save all**. Use **Add received qty** only for extra units that have not already been recorded on a supplier bill.
 
 Try the AI on a recording without the database: `npm run try:audio -- my-recording.webm`.
 
 ### Supplier bill import
 
-Apply [the supplier bill migration](supabase/migrations/20261220170940_supplier_bill_import.sql) once after the earlier migrations. Sign in as an owner, open **Stock in (supplier bill)**, choose one invoice PDF or photos of its pages and select **Read and review bill**.
+Apply [the supplier bill migration](supabase/migrations/20261220170940_supplier_bill_import.sql) once after the earlier migrations. Sign in as an owner, open **Supplier Bills → New Bill**, choose one invoice PDF or photos of its pages and select **Read and review bill**. On phones the tab is called **Suppliers**.
 
 The app reads single-page text PDFs for Shiv Auto Agency (Price), New Shiv Automobile (Rate) and Shiva Sales (List Price). It stores the printed price as MRP, applies the line discount to calculate buying cost and adds the printed quantity. Description of Goods becomes the part name. A missing part number stays blank. Estimates in the Shiva layout omit the seller, so the app uses Shiva Sales. Repeated lines keep their individual prices in history and the final line sets the current catalog price.
 
@@ -57,7 +57,21 @@ Use **Take photo** or **Photos or PDF** to add up to six photos of one bill in p
 
 Photos, other layouts and PDFs that fail reconciliation use Gemini for extraction. Keep private samples in the ignored `bills/` folder to include them in `npm test`. Tests use an isolated PostgreSQL database and never import the samples into live stock.
 
+### Correcting a saved supplier bill
+
+Apply [the corrections migration](supabase/migrations/20261221023734_supplier_bill_corrections.sql) after the supplier bill import migration and before deploying the app. In **Supplier bills**, expand an invoice and choose **Edit bill**. Change the printed details, use **Change part** to move stock to a different catalog item, or uncheck a line to remove it. Select **Review changes** to see the net stock changes, then **Save changes**.
+
+**Cancel bill** reverses the corrected receipt in full and keeps the invoice, uploaded files and change history. Turn on **Show cancelled** to find those invoices. Catalog prices stay unchanged. A cancelled invoice number can be used again. Corrections and cancellations are owner-only and fail together if any item would go below zero or the bill changed since it was opened.
+
+Printed names and part numbers are specific to the bill. For existing parts, price corrections apply only when the bill is the latest receipt for that part and the catalog still matches its previous prices. When a part appears more than once, the last line supplies its prices.
+
+### Customer permissions
+
+Apply [the customer permissions migration](supabase/migrations/20261221023745_customer_balance_permissions.sql) after the earlier migrations. Staff can create customers with a zero balance, update contact details and record payments through billing. Only owners can delete customers or manually change a balance. Billing uses the saved balance automatically. An owner can select **Edit** beside **Previous balance** to override it or **Reset** to restore the automatic amount.
+
 ### Checking voice accuracy without extra API calls
+
+Owners can open **Dashboard → Advanced reports** for the 30-day AI accuracy report.
 
 Before stopping, say "Final", then the part brand, bike model and variant, part name, side and quantity. Give the part number for look-alikes. Keep names and mobile numbers out of recordings. Review unchecked suggestions and select the correct part before saving. Search manually if there is no compatible row.
 

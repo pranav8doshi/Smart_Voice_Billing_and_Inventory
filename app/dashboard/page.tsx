@@ -32,14 +32,13 @@ export default function DashboardPage() {
 
 function DashboardInner() {
   const [d, setD] = useState<Dashboard | null>(null);
-  const [acc, setAcc] = useState<Accuracy[]>([]);
+  const [advanced, setAdvanced] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     const sb = supabaseBrowser();
     sb.rpc("dashboard", { p_window_days: VELOCITY_WINDOW_DAYS, p_slow_min_sales: SLOW_MOVER_MIN_SALES })
       .then(({ data, error }) => (error ? setErr(error.message) : setD(data as Dashboard)));
-    sb.rpc("ai_accuracy", { p_days: 30 }).then(({ data }) => setAcc((data ?? []) as Accuracy[]));
   }, []);
 
   if (err) return <p className="p-6 text-red-700">{err}</p>;
@@ -47,15 +46,6 @@ function DashboardInner() {
 
   const reorder = [...d.out_of_stock, ...d.below_min];
   const reorderText = "Order list:\n" + reorder.map((r) => `• ${r.brand} ${r.description} (have ${r.qty})`).join("\n");
-  const t = acc.reduce(
-    (a, r) => ({
-      proposed: a.proposed + Number(r.ai_proposed), kept: a.kept + Number(r.ai_kept),
-      manual: a.manual + Number(r.manual_added), bills: a.bills + Number(r.bills), zero: a.zero + Number(r.zero_edit_bills),
-    }),
-    { proposed: 0, kept: 0, manual: 0, bills: 0, zero: 0 },
-  );
-  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
-
   async function shareReorder() {
     if (navigator.share) await navigator.share({ text: reorderText }).catch(() => {});
     else await navigator.clipboard.writeText(reorderText);
@@ -102,13 +92,45 @@ function DashboardInner() {
         <List rows={d.dead_stock} right={(r) => rupees(r.value_cost)} empty="None." />
       </Section>
 
-      <Section title="AI accuracy (30 days)">
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <Stat label="AI items kept" value={pct(t.kept, t.proposed)} />
-          <Stat label="Found by AI" value={pct(t.kept, t.kept + t.manual)} />
-          <Stat label="Bills, no edits" value={pct(t.zero, t.bills)} />
-        </div>
-      </Section>
+      <details className="card lg:col-span-2" onToggle={e => setAdvanced(e.currentTarget.open)}>
+        <summary className="cursor-pointer font-semibold">Advanced reports</summary>
+        {advanced && <AccuracyReport />}
+      </details>
+    </div>
+  );
+}
+
+function AccuracyReport() {
+  const [acc, setAcc] = useState<Accuracy[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    supabaseBrowser().rpc("ai_accuracy", { p_days: 30 }).then(({ data, error }) => {
+      if (!alive) return;
+      if (error) setFailed(true);
+      else setAcc((data ?? []) as Accuracy[]);
+    });
+    return () => { alive = false; };
+  }, []);
+  if (failed) return <p role="alert">Could not load AI accuracy.</p>;
+  if (!acc) return <p role="status">Loading…</p>;
+  const t = acc.reduce(
+    (a, r) => ({
+      proposed: a.proposed + Number(r.ai_proposed), kept: a.kept + Number(r.ai_kept),
+      manual: a.manual + Number(r.manual_added), bills: a.bills + Number(r.bills), zero: a.zero + Number(r.zero_edit_bills),
+    }),
+    { proposed: 0, kept: 0, manual: 0, bills: 0, zero: 0 },
+  );
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
+
+  return (
+    <div className="mt-3">
+      <h2 className="mb-2 text-sm font-semibold">AI accuracy (30 days)</h2>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <Stat label="AI items kept" value={pct(t.kept, t.proposed)} />
+        <Stat label="Found by AI" value={pct(t.kept, t.kept + t.manual)} />
+        <Stat label="Bills, no edits" value={pct(t.zero, t.bills)} />
+      </div>
     </div>
   );
 }

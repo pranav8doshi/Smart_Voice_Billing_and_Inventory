@@ -466,6 +466,33 @@ describe("excel import (0009)", () => {
   });
 });
 
+describe("customer permissions", () => {
+  it("lets staff maintain contact details but reserves balance changes and deletion for owners", async () => {
+    await db.exec("reset role");
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    try {
+      await expect(db.query("insert into customers(name, phone, balance) values ('Test', '9611111111', -50)"))
+        .rejects.toThrow(/Only owners/);
+      const created = await db.query<{ id: number }>(
+        "insert into customers(name, phone) values ('Test', '9611111111') returning id");
+      const params = [created.rows[0].id];
+      await as(OWNER);
+      await db.query("update customers set balance = 350 where id = $1", params);
+      await as(STAFF);
+      await expect(db.query("update customers set balance = 0 where id = $1", params)).rejects.toThrow(/Only owners/);
+      expect((await db.query("delete from customers where id = $1 returning id", params)).rows).toEqual([]);
+      expect((await db.query("update customers set address = 'Shop' where id = $1 returning balance", params)).rows)
+        .toEqual([{ balance: "350.00" }]);
+      await as(OWNER);
+      expect((await db.query("delete from customers where id = $1 returning id", params)).rows).toEqual(created.rows);
+      await db.query("insert into customers(name, phone, balance) values ('Owner entry', '9611111112', -50)");
+    } finally {
+      await db.exec("reset role");
+    }
+  });
+});
+
 describe("bill print + customer balance (0010)", () => {
   const bill = (extra: Record<string, unknown>) => db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`,
     [JSON.stringify({ lines: [{ item_id: 18, qty: 1 }], ...extra })]).then((r) => Number(r.rows[0].submit_bill));
@@ -703,6 +730,101 @@ it.each(["cash", "upi"])("still supports anonymous %s checkout", async payment_m
   ]);
   const bill = await db.query("select customer_id, customer_phone from bills where id=$1", [result.rows[0].id]);
   expect(bill.rows[0]).toEqual({ customer_id: null, customer_phone: null });
+});
+
+describe("supplier bill corrections", () => {
+  const create = async (payload: object) => {
+    const saved = await db.query<{ id: number }>("select record_purchase($1::jsonb, true) as id", [JSON.stringify(payload)]);
+    return saved.rows[0].id;
+  };
+  const revise = (id: number, revision: number, payload: object, cancel = false) =>
+    db.query("select revise_purchase($1, $2, $3::jsonb, $4)", [id, revision, JSON.stringify(payload), cancel]);
+  const part = async (pn: string) => (await db.query<{ id: number; qty: number; mrp: number; cost: number }>(
+    "select id, qty, mrp::float, cost_price::float as cost from items where part_number=$1", [pn])).rows[0];
+  const row = { part_number: "ED-101", description: "Clutch cable", qty: 4, rate: 75, mrp: 100, discount_pct: 25,
+    source: "ai_correct", supplier_code: "ED-101", code_key: "pn:ed101" };
+  const bill = { supplier_name: "Correction test", invoice_no: "A", update_cost: true, source: "scan",
+    file_paths: ["2026-12-01/original.pdf"], lines: [row, { ...row, qty: 6 }] };
+
+  it("nets repeated lines, protects revisions and originals, and reverses the corrected quantities once", async () => {
+    await db.exec("reset role");
+    await as(OWNER);
+    const id = await create(bill);
+    const item = await part(row.part_number);
+    const edits = { ...bill, invoice_date: "2026-12-12", file_paths: [], bill_total: 650, supplier_name: "Correct name",
+      lines: [{ ...row, item_id: item.id, qty: 8, mrp: 110, rate: 80, discount_pct: 27.27 }] };
+    await db.exec("set role authenticated");
+    await as(STAFF);
+    await expect(revise(id, 0, edits)).rejects.toThrow(/owner only/);
+    await expect(revise(id, 0, {}, true)).rejects.toThrow(/owner only/);
+    await as(OWNER);
+    await expect(revise(id, 0, { ...edits, original_line_count: 1 })).rejects.toThrow(/Incomplete bill/);
+    await revise(id, 0, edits);
+    await expect(revise(id, 0, {}, true)).rejects.toThrow(/bill changed/);
+    expect((await db.query("select revision, total::float, bill_total::float, file_paths, source from purchases where id=$1", [id])).rows)
+      .toEqual([{ revision: 1, total: 640, bill_total: 650, file_paths: bill.file_paths, source: "scan" }]);
+    expect((await db.query("select supplier_norm, confirmations from supplier_item_codes where item_id=$1", [item.id])).rows)
+      .toEqual([{ supplier_norm: "correct name", confirmations: 1 }]);
+    await as(STAFF);
+    expect((await db.query("select * from purchase_revisions where purchase_id=$1", [id])).rows).toEqual([]);
+    await as(OWNER);
+    await expect(db.query("delete from purchase_revisions where purchase_id=$1", [id])).rejects.toThrow(/permission denied/);
+    await db.exec("reset role");
+    expect(await part(row.part_number)).toMatchObject({ qty: 8, mrp: 110, cost: 80 });
+    await revise(id, 1, {}, true);
+    await expect(revise(id, 2, {}, true)).rejects.toThrow(/already been cancelled/);
+    await expect(revise(id, 2, edits)).rejects.toThrow(/already been cancelled/);
+    expect(await part(row.part_number)).toMatchObject({ qty: 0, mrp: 110, cost: 80 });
+    expect((await db.query("select delta from stock_movements where ref_id=$1 order by id", [`P${id}`])).rows)
+      .toEqual([{ delta: 4 }, { delta: 6 }, { delta: -2 }, { delta: -8 }]);
+    expect((await db.query("select * from supplier_item_codes where item_id=$1", [item.id])).rows).toEqual([]);
+    expect((await db.query(`select action, changed_by, previous_bill->>'supplier_name' supplier,
+      jsonb_array_length(previous_bill->'purchase_items') lines from purchase_revisions where purchase_id=$1 order by revision`, [id])).rows)
+      .toEqual([{ action: "edit", changed_by: OWNER, supplier: bill.supplier_name, lines: 2 },
+        { action: "cancel", changed_by: OWNER, supplier: edits.supplier_name, lines: 1 }]);
+    await create(edits); // Cancelled invoices can be received again.
+  });
+
+  it("allows a net reduction after sales, rolls back underflow and prevents older bills changing newer prices", async () => {
+    await db.exec("reset role");
+    await as(OWNER);
+    const line = { part_number: "ED-102", description: "Switch", qty: 10, mrp: 90, rate: 60 };
+    const initial = { ...bill, invoice_no: "B", lines: [line] };
+    const id = await create(initial);
+    const item = await part(line.part_number);
+    await db.query("update items set qty=2 where id=$1", [item.id]);
+    const corrected = { ...line, item_id: item.id, qty: 8 };
+    await revise(id, 0, { ...initial, lines: [corrected] });
+    expect((await part(line.part_number)).qty).toBe(0);
+    await expect(revise(id, 1, {}, true)).rejects.toThrow(/Only 0 in stock/);
+    await expect(revise(id, 1, { ...initial, lines: [{ ...line, part_number: "ED-103" }] })).rejects.toThrow(/Only 0 in stock/);
+    expect(await part("ED-103")).toBeUndefined();
+    await create({ ...initial, invoice_no: "C", lines: [{ ...corrected, mrp: 180, rate: 120, qty: 1 }] });
+    await expect(revise(id, 1, { ...initial, invoice_no: "c", lines: [corrected] })).rejects.toThrow(/DUPLICATE/);
+    await revise(id, 1, { ...initial, lines: [{ ...corrected, qty: 9, mrp: 105, rate: 75 }] });
+    expect(await part(line.part_number)).toMatchObject({ qty: 2, mrp: 180, cost: 120 });
+    expect((await db.query("select revision, cancelled_at from purchases where id=$1", [id])).rows)
+      .toEqual([{ revision: 2, cancelled_at: null }]);
+  });
+
+  it("moves stock to a replacement, creates new parts, and leaves later manual prices intact", async () => {
+    await db.exec("reset role");
+    await as(OWNER);
+    const line = { part_number: "ED-104", description: "Lever", qty: 2, mrp: 80, rate: 50 };
+    const initial = { supplier_name: "Repair", update_cost: true, lines: [line] };
+    const id = await create(initial);
+    const item = await part(line.part_number);
+    await db.query("update items set mrp=101, cost_price=71 where id=$1", [item.id]);
+    await revise(id, 0, { ...initial, lines: [{ ...line, item_id: item.id, mrp: 99, rate: 66 }] });
+    expect(await part(line.part_number)).toMatchObject({ qty: 2, mrp: 101, cost: 71 });
+    await create({ ...initial, lines: [{ ...line, part_number: "ED-106" }] });
+    const replacement = await part("ED-106");
+    await revise(id, 1, { ...initial, lines: [{ item_id: replacement.id, qty: 2 },
+      { ...line, part_number: "ED-105", description: "New lever" }] });
+    expect((await part(line.part_number)).qty).toBe(0);
+    expect((await part("ED-106")).qty).toBe(replacement.qty + 2);
+    expect(await part("ED-105")).toMatchObject({ qty: 2, mrp: 80, cost: 50 });
+  });
 });
 
 describe("supplier PDF import", () => {
