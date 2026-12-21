@@ -855,14 +855,19 @@ describe("supplier PDF import", () => {
   });
 
   // Real invoices are private and deliberately excluded from source control.
+  const billsDir = path.join(__dirname, "../bills");
+  const jainSample = fs.existsSync(billsDir) && fs.readdirSync(billsDir).find(f => /^1180-I-.*\.pdf$/i.test(f));
   const samples = [
     ["Invoice-Copy-INV2627-1275.pdf", "INV2627-1275", 1, 30, 13504, "2026-10-27"],
     ["Sales_NS_1169_26_27.pdf", "NS/1169/26/27", 1, 4, 9600, "2026-11-17"],
     ["shiva-Sale-3571-160651.pdf", "3571", 27, 105, 22052, "2026-11-24"],
     ["shiva-Sale-3802-131032.pdf", "3802", 19, 200, 35284, "2026-12-07"],
+    [jainSample || "1180.pdf", "1180", 16, 104, 15086, "2026-10-10"],
+    ["2026RH293RGBILLP.pdf", "2026/RH/293", 35, 123, 28254, "2026-12-10"],
+    ["Sales_NS_1222_26_27.pdf", "NS/1222/26/27", 13, 169, 21594, "2026-11-25"],
   ] as const;
   for (const [file, invoice_no, count, units, bill_total, invoice_date] of samples) {
-    const local = path.join(__dirname, "../bills", file);
+    const local = path.join(billsDir, file);
     it.skipIf(!fs.existsSync(local))(`imports all lines of ${invoice_no} from the local PDF`, async () => {
       await db.exec("reset role");
       await as(OWNER);
@@ -878,7 +883,15 @@ describe("supplier PDF import", () => {
       expect(result.rows.reduce((sum, r) => sum + Number(r.qty), 0)).toBe(units);
       if (invoice_no.startsWith("INV")) expect(result.rows[0]).toMatchObject({
         part_number: "RK HH 32", description: "ROCKMAN CHAIN KIT PASSION PLUS A/W", mrp: 726, discount_pct: 38, rate: 450.12 });
-      if (invoice_no.startsWith("NS")) expect(result.rows[0]).toMatchObject({
+      if (invoice_no === "1180") expect(result.rows[0]).toMatchObject({
+        part_number: "STS7300", description: "ACC CABLE STAR", mrp: 147, discount_pct: 47, rate: 77.91 });
+      if (invoice_no === "2026/RH/293") expect(result.rows[0]).toMatchObject({
+        part_number: "02212-K0N-A00", description: "CLUTCH ASSY KIT", mrp: 1518, discount_pct: 14, rate: 1305.48 });
+      if (invoice_no === "NS/1222/26/27") {
+        expect(result.rows[0]).toMatchObject({ part_number: null, description: "ASK/BS/0212 BRAKE SHOE ASK/HN ACT N (F&R)", qty: 60, rate: 88.41 });
+        expect(result.rows[11]).toMatchObject({ part_number: "GR0477", qty: 1, mrp: 2602 });
+      }
+      if (invoice_no === "NS/1169/26/27") expect(result.rows[0]).toMatchObject({
         part_number: null, description: "PETROL TANK MOTORCLE", mrp: 2400, discount_pct: 15.25, rate: 2034 });
       if (invoice_no === "3571") expect(result.rows[3]).toMatchObject({
         part_number: null, description: "STEELBIRD DRUM RUBBER SPLENDOR", qty: 60, mrp: 70, discount_pct: 45 });

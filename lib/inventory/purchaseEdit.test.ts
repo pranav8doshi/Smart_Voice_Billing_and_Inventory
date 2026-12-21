@@ -13,8 +13,11 @@ const bill: Purchase = {
 };
 
 it("prefills the editor and keeps cancelled bills read-only", () => {
-  const editor = renderToStaticMarkup(createElement(EditPurchase, { bill, onSaved() {}, onDiscard() {} }));
+  const editor = renderToStaticMarkup(createElement(EditPurchase, {
+    bill: { ...bill, invoice_date: "2026-09-08" }, onSaved() {}, onDiscard() {},
+  }));
   expect(editor).toContain("Save changes");
+  expect(editor).toContain('value="08/09/2026"');
   expect(editor).toContain('aria-label="Part name, line 1" value="Lever"');
   expect(editor).toContain('aria-label="MRP, line 2" value="80"');
   expect(editor).toContain("Stock quantities will stay the same");

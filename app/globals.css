@@ -107,7 +107,6 @@ main:has(.bill-grid) { padding-bottom: 0; }
     height: 32px;
   }
   .bill-grid .bill-fields [title="Clear selected customer"] { height: 32px; }
-  .bill-grid .bill-fields input[type="date"] { padding-inline: 4px; }
   .bill-grid .bill-totals > div:last-child button { min-height: 40px; }
   .bill-grid .bill-totals button:not(:last-child) { min-height: 32px; }
 }

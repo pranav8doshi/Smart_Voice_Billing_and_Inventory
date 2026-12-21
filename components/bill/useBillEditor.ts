@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MOBILE_HINT, mobileNumber, needsMobile, validAmount } from "@/lib/validation";
 import { validateBillLines } from "@/lib/billing";
+import { formatDate, isoDate } from "@/lib/format";
 import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
 import type { ReviewGroup, ReviewLine } from "@/lib/matching/resolve";
 import { toItemInfo, type ItemInfo } from "@/components/ItemSearch";
@@ -130,7 +131,7 @@ export function useBillEditor(sessionId?: string) {
   // Bill number: shows the next free number; typing one overrides it (null = automatic, assigned when saving).
   const [billNo, setBillNo] = useState<string | null>(null);
   const [suggestedBillNo, setSuggestedBillNo] = useState("");
-  const [billDate, setBillDate] = useState(() => new Date().toLocaleDateString("en-CA")); // YYYY-MM-DD, local day
+  const [billDate, setBillDate] = useState(() => formatDate(new Date()));
   const [picker, setPicker] = useState<{ lineKey: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,7 +163,7 @@ export function useBillEditor(sessionId?: string) {
     setRoundOff("");
     setPrevOverride(null);
     setBillNo(null);
-    setBillDate(new Date().toLocaleDateString("en-CA"));
+    setBillDate(formatDate(new Date()));
     setPicker(null);
     setError(null);
     setSuggestedBillNo("");
@@ -391,7 +392,7 @@ export function useBillEditor(sessionId?: string) {
     const problem = validateBillLines(billLines, items);
     if (problem) return setError(problem);
     if (billNo && (!/^\d+$/.test(billNo) || !Number.isSafeInteger(Number(billNo)) || Number(billNo) <= 0)) return setError("Enter a positive whole bill number.");
-    if (!billDate) return setError("Select a bill date.");
+    if (!isoDate(billDate)) return setError("Enter a valid bill date in DD/MM/YYYY format.");
     if (roundOff && (!validAmount(roundOff, true) || (!isOwner && Math.abs(roundNum) > 1))) {
       return setError("Check the round off amount. Staff can adjust by up to one rupee.");
     }
@@ -423,7 +424,7 @@ export function useBillEditor(sessionId?: string) {
       previous_balance: isOwner && prevOverride !== null && prevOverride !== "" ? prevUsed : null,
       // Only send a typed number; otherwise the server takes the next free one (safe with two counters billing at once).
       bill_no: billNo !== null && billNo !== "" && billNo !== suggestedBillNo ? Number(billNo) : null,
-      bill_date: billDate,
+      bill_date: isoDate(billDate),
       lines: billLines.map((l) => {
         const catalogPrice = items.get(l.item_id!)?.mrp ?? 0;
         const unchanged = l.item_id === l.ai_item_id && l.qty === l.ai_qty

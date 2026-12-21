@@ -10,6 +10,7 @@ import { ItemSearch, useItemSearch, type ItemInfo } from "@/components/ItemSearc
 import { loadRecentItems, rememberItem, rememberSearch } from "@/lib/recentItems";
 import { GROUP_META, linePricing, patchDisc, patchPrice, patchRate, type BillState, type EditorLine } from "./useBillEditor";
 import { CustomerSearchField } from "./CustomerSearchField";
+import { DateField } from "../DateField";
 
 const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -95,7 +96,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
           </div>
           <div className="flex items-center gap-2">
             <span className={label}>Date</span>
-            <input className={`${field}`} type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} />
+            <DateField className={field} value={billDate} onChange={setBillDate} />
           </div>
         </div>
         <div className="space-y-1">

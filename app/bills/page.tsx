@@ -5,7 +5,7 @@ import { useSearch } from "@/lib/useSearch";
 import { customerTerm } from "@/lib/search";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/browser";
-import { rupees } from "@/lib/format";
+import { formatDate, rupees } from "@/lib/format";
 
 type BillRow = {
   id: number; total: number; payment_mode: string; customer_name: string | null; created_at: string;
@@ -56,7 +56,7 @@ export default function BillsPage() {
                 <tr key={b.id} className="cursor-pointer border-t border-slate-100 hover:bg-emerald-50/50"
                   onClick={() => router.push(`/bills/${b.id}`)}>
                   <td className="px-3 py-2 font-semibold"><Link href={`/bills/${b.id}`}>#{b.bill_no ?? b.id}</Link></td>
-                  <td className="px-3 py-2">{new Date(b.bill_date ? `${b.bill_date}T00:00:00` : b.created_at).toLocaleDateString("en-IN")}</td>
+                  <td className="px-3 py-2">{formatDate(b.bill_date || b.created_at)}</td>
                   <td className="px-3 py-2">{b.customer_name ?? "Cash customer"}</td>
                   <td className="px-3 py-2 text-xs uppercase">{b.payment_mode}</td>
                   <td className="px-3 py-2 text-right font-semibold">{rupees(b.total)}</td>
@@ -74,7 +74,7 @@ export default function BillsPage() {
                   <span>
                     <span className="block font-semibold">#{b.bill_no ?? b.id} {b.customer_name ?? ""}</span>
                     <span className="text-xs text-slate-500">
-                      {new Date(b.bill_date ? `${b.bill_date}T00:00:00` : b.created_at).toLocaleDateString("en-IN")}
+                      {formatDate(b.bill_date || b.created_at)}
                       {Number(b.balance_after ?? 0) > 0 && <span className="text-amber-700"> · balance {rupees(b.balance_after)}</span>}
                     </span>
                   </span>

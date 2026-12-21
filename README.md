@@ -49,13 +49,17 @@ Try the AI on a recording without the database: `npm run try:audio -- my-recordi
 
 Apply [the supplier bill migration](supabase/migrations/20261220170940_supplier_bill_import.sql) once after the earlier migrations. Sign in as an owner, open **Supplier Bills → New Bill**, choose one invoice PDF or photos of its pages and select **Read and review bill**. On phones the tab is called **Suppliers**.
 
-The app reads single-page text PDFs for Shiv Auto Agency (Price), New Shiv Automobile (Rate) and Shiva Sales (List Price). It stores the printed price as MRP, applies the line discount to calculate buying cost and adds the printed quantity. Description of Goods becomes the part name. A missing part number stays blank. Estimates in the Shiva layout omit the seller, so the app uses Shiva Sales. Repeated lines keep their individual prices in history and the final line sets the current catalog price.
+The app reads text PDFs for Shiv Auto Agency (Price), New Shiv Automobile (Rate), Shiva Sales (List Price), Jain Auto Spares (Rate) and Kesari Automotives (MRP). It joins New Shiv continuation pages, skips the separate Kesari HSN summary and accepts a trailing blank sheet on Jain invoices. For Jain, the regular discount sets the buying cost. For Kesari, the discount is a rupee amount, so the app calculates the percentage from the pre-tax amounts and the unit cost from the final line amount. Rounding unit costs to paise can leave a small difference from the printed total.
+
+Description of Goods becomes the part name. A missing part number stays blank. Estimates in the Shiva layout omit the seller, so the app uses Shiva Sales. Repeated lines keep their individual prices in history and the final line sets the current catalog price.
+
+Enter dates as **DD/MM/YYYY** or use the calendar. The app displays timestamps in Indian Standard Time. When a scan cannot read the invoice date, the date field stays blank.
 
 Every upload opens an editable draft. Compare the table with the original, correct the values, choose a part for ambiguous matches and uncheck any rows to skip. **Review total** shows the selected quantity and amount. Only **Confirm & add stock** saves the purchase, creates missing parts and updates inventory. A duplicate invoice requires separate confirmation. Cancel discards the draft without changing inventory.
 
 Use **Take photo** or **Photos or PDF** to add up to six photos of one bill in page order. Check the thumbnails before scanning. During review, switch pages or zoom in to compare small print with the table. If Gemini cannot read the photos, choose **Enter items from photos** to keep the images visible while adding existing items or drafting new parts.
 
-Photos, other layouts and PDFs that fail reconciliation use Gemini for extraction. Keep private samples in the ignored `bills/` folder to include them in `npm test`. Tests use an isolated PostgreSQL database and never import the samples into live stock.
+Photos, other layouts and PDFs that fail reconciliation use Gemini for extraction. For estimate photos, check wrapped item codes and any handwritten corrections. Rows flagged as crossed out or unclear start unchecked, even when the part matches the catalog. Keep private sample PDFs in the ignored `bills/` folder for local import tests. Tests use an isolated PostgreSQL database and never import the samples into live stock.
 
 ### Correcting a saved supplier bill
 

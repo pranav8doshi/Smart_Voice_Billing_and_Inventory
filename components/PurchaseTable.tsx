@@ -128,6 +128,7 @@ export function PurchaseTable({ lines, items, quantities, update, choose, remove
                       {item && <p className={item.qty + added < 0 ? "font-semibold text-red-700" : ""}>Stock {item.qty} → {item.qty + added} · Current MRP {rupees(item.mrp)}</p>}
                       {!l.item_id && !ambiguous && <p>{l.description.trim() && l.mrp !== null
                         ? `+${added} pcs on confirmation` : "Enter a name and MRP or find a part."}</p>}
+                      {l.review_reason && <p className="font-semibold text-amber-800">Check original · {l.review_reason}</p>}
                       {l.line_text && <details><summary className="cursor-pointer text-slate-500">Scanned text</summary>
                         <p className="break-words">{l.line_text}</p></details>}
                       {l.alternatives.filter(id => id !== l.item_id).slice(0, 3).map(id => {

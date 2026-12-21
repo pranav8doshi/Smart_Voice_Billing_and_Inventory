@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
 import { supabaseBrowser } from "@/lib/supabase/browser";
-import { rupees } from "@/lib/format";
+import { formatDate, rupees } from "@/lib/format";
 import { EditPurchase, PurchaseDetails } from "@/components/PurchaseDetails";
 import type { Purchase } from "@/lib/inventory/purchaseEdit";
 
@@ -86,7 +86,7 @@ function Purchases() {
                   {p.cancelled_at ? <span className="mr-2 text-xs font-semibold text-red-700">Cancelled</span> :
                     p.revision > 0 && <span className="mr-2 text-xs font-semibold text-emerald-800">Edited</span>}
                   <span className="text-xs text-slate-500">
-                    {p.invoice_date ? new Date(p.invoice_date).toLocaleDateString("en-IN") : new Date(p.created_at).toLocaleDateString("en-IN")}
+                    {formatDate(p.invoice_date || p.created_at)}
                     {" · "}{p.purchase_items.length} item(s), {p.purchase_items.reduce((s, l) => s + l.qty, 0)} pcs
                   </span>
                 </span>

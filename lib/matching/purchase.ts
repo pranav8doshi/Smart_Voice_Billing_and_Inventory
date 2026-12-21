@@ -10,6 +10,8 @@ export type SupplierCode = { code_key: string; item_id: number; confirmations: n
 
 export type ScannedLine = {
   line_text: string; part_number: string; description: string; brand: string;
+  review_reason?: string;
+  rate_from_amount?: boolean;
   mrp?: number | null; discount_pct?: number | null;
   qty: number; rate: number; amount: number; item_id: number; confidence: "high" | "medium" | "low"; alternatives: number[];
 };
@@ -31,6 +33,7 @@ export type PurchaseLine = {
   supplier_code: string;  // as printed (part no or description)
   code_key: string;       // normalized key for supplier code memory
   line_text: string;
+  review_reason?: string;
 };
 
 /** "43450-KTP-900S" / "43450ktp900s " → "43450ktp900s" */
@@ -105,8 +108,9 @@ export function resolvePurchaseLines(
     const qty = Math.max(1, Math.round(s.qty || 1));
     const mrp = s.mrp ?? null;
     const discount_pct = s.discount_pct ?? null;
-    const cost = mrp != null && discount_pct != null ? buyingPrice(String(mrp), String(discount_pct)) : "";
+    const cost = !s.rate_from_amount && mrp != null && discount_pct != null ? buyingPrice(String(mrp), String(discount_pct)) : "";
     const rate = cost ? Number(cost) : s.rate > 0 ? s.rate : s.amount > 0 && qty > 0 ? Math.round((s.amount / qty) * 100) / 100 : null;
+    const review_reason = s.review_reason?.trim() || (qty !== s.qty ? "Check the quantity on the original bill." : "");
     return {
       key: `l${i}`,
       part_number: s.part_number, description: s.description, brand: s.brand, mrp, discount_pct,
@@ -114,7 +118,8 @@ export function resolvePurchaseLines(
       qty,
       rate,
       // New parts remain drafts until the owner confirms the purchase.
-      checked: item_id != null ? confidence !== "low" : match === "none" && !!s.description.trim() && mrp !== null,
+      checked: !review_reason && (item_id != null ? confidence !== "low" : match === "none" && !!s.description.trim() && mrp !== null),
+      review_reason,
       confidence,
       match,
       alternatives: alternatives.slice(0, 5),

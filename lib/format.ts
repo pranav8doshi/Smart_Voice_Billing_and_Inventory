@@ -31,8 +31,32 @@ export function rupeesInWords(amount: number): string {
   return `${words}${paise ? ` and ${below1000(paise)} Paise` : ""} Only`;
 }
 
+const timeZone = "Asia/Kolkata";
+const shopDay = new Intl.DateTimeFormat("en-GB", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" });
+const shopTime = new Intl.DateTimeFormat("en-IN", { timeZone, timeStyle: "short" });
+
+/** Display calendar dates unchanged and timestamps in the shop's time zone. */
+export function formatDate(value: string | Date | null | undefined) {
+  if (!value) return "";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const display = value.split("-").reverse().join("/");
+    return isoDate(display) ? display : "";
+  }
+  const d = new Date(value);
+  return Number.isFinite(d.getTime()) ? shopDay.format(d) : "";
+}
+
+/** Convert DD/MM/YYYY for the database, rejecting impossible calendar dates. */
+export function isoDate(display: string) {
+  if (!/^\d{2}\/\d{2}\/[1-9]\d{3}$/.test(display)) return "";
+  const iso = display.split("/").reverse().join("-");
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) && d.toISOString().startsWith(iso) ? iso : "";
+}
+
 export function dateTime(iso: string): string {
-  return new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  const date = formatDate(iso);
+  return date ? date + ", " + shopTime.format(new Date(iso)) : "";
 }
 
 /** Stock text on billing screens (everyone sees the available quantity; only the owner can change it). */

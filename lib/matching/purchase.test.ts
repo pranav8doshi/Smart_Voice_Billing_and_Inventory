@@ -21,6 +21,17 @@ describe("normPartNo / codeKeyFor", () => {
 });
 
 describe("resolvePurchaseLines", () => {
+  it("keeps changed or unclear photo rows unchecked even after exact catalog matches", () => {
+    const rows = resolvePurchaseLines([
+      line({ description: "Petrol Pipe", qty: 6, review_reason: "Printed 6 overwritten with 5" }),
+      line({ part_number: "43450-KTP-900S", review_reason: "Crossed out" }),
+      line({ description: "Cable", mrp: 99, qty: 0 }),
+    ], catalog, []);
+    expect(rows[0]).toMatchObject({ item_id: 22, review_reason: "Printed 6 overwritten with 5" });
+    expect(rows[1].item_id).toBe(20);
+    expect(purchaseSummary(rows).units).toBe(0);
+  });
+
   it("stages new parts with name and MRP and leaves incomplete or ambiguous lines unselected", () => {
     const rows = resolvePurchaseLines([
       line({ description: "New part", mrp: 100 }), line({ description: "Missing price" }),

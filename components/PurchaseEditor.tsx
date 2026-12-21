@@ -5,7 +5,8 @@ import { PurchaseChanges } from "./PurchaseChanges";
 import { correctedRow, savedLines, stockChanges, type Purchase } from "@/lib/inventory/purchaseEdit";
 import { useEffect, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
-import { rupees } from "@/lib/format";
+import { formatDate, isoDate, rupees } from "@/lib/format";
+import { DateField } from "./DateField";
 import { purchaseRow, purchaseSummary, type PurchaseLine } from "@/lib/matching/purchase";
 import Image from "next/image";
 import { ItemSearch, toItemInfo, type ItemInfo } from "./ItemSearch";
@@ -27,7 +28,7 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
   const initial = existing ?? scan;
   const [supplier, setSupplier] = useState(initial?.supplier_name ?? "");
   const [invoiceNo, setInvoiceNo] = useState(initial?.invoice_no ?? "");
-  const [invoiceDate, setInvoiceDate] = useState(existing ? existing.invoice_date ?? "" : scan?.invoice_date || new Date().toISOString().slice(0, 10));
+  const [invoiceDate, setInvoiceDate] = useState(() => formatDate(initial ? initial.invoice_date : new Date()));
   const [billTotal, setBillTotal] = useState(String(initial?.bill_total ?? ""));
   const [initialLines] = useState(() => existing ? savedLines(existing) : scan?.lines ?? []);
   const [lines, setLines] = useState<DraftLine[]>(() => initialLines.map(l => ({ ...l, edited: false })));
@@ -100,6 +101,7 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
   function review() {
     setErr(null);
     if (!supplier.trim()) return setErr("Enter the supplier name.");
+    if (invoiceDate && !isoDate(invoiceDate)) return setErr("Enter a valid date in DD/MM/YYYY format.");
     if (saving.length === 0) return setErr("Tick at least one item.");
     if (existing && saving.some(l => !l.description.trim())) return setErr("Enter a part name for every selected line.");
     const missing = saving.find(l => !l.item_id && (l.match !== "none" || !l.description.trim() || l.mrp === null));
@@ -124,7 +126,7 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
     const payload = {
       supplier_name: supplier.trim(),
       invoice_no: invoiceNo.trim(),
-      invoice_date: invoiceDate,
+      invoice_date: isoDate(invoiceDate),
       bill_total: billTotal,
       ...(existing ? { original_line_count: initialLines.length } : {
         source: scan ? "scan" : "manual",
@@ -151,7 +153,7 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
 
   return (
     <div className="pb-48">
-      <div className="card mx-4 grid gap-2 md:grid-cols-[2fr_2fr_1fr]">
+      <div className="card mx-4 grid gap-2 md:grid-cols-[2fr_minmax(290px,2fr)_1fr]">
         {scan?.duplicate && (
           <p className="col-span-full rounded-lg bg-red-50 p-2 text-sm text-red-800">⚠ A bill with this number from this supplier was already added. Check before saving.</p>
         )}
@@ -159,13 +161,14 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
           <input className="input mt-1" list="supplier-names" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Distributor name" />
           <datalist id="supplier-names">{suppliers.map((s) => <option key={s} value={s} />)}</datalist>
         </label>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-[1fr_minmax(132px,1fr)] gap-2">
           <label className="block text-sm">Bill no.
             <input className="input mt-1" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} />
           </label>
-          <label className="block text-sm">Date
-            <input className="input mt-1" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
-          </label>
+          <div className="text-sm">
+            <span className="mb-1 block">Date</span>
+            <DateField value={invoiceDate} onChange={setInvoiceDate} />
+          </div>
         </div>
         <label className="block text-sm">Bill total ₹
           <input className="input mt-1" inputMode="decimal" value={billTotal} onChange={(e) => setBillTotal(e.target.value)} />

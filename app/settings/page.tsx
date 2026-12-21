@@ -1,5 +1,6 @@
 "use client";
 import { PASSWORD_HINT, passwordError } from "@/lib/validation";
+import { dateTime, formatDate } from "@/lib/format";
 import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
@@ -84,7 +85,7 @@ function Users() {
                   </span>
                   <span className="block truncate text-xs text-slate-500">
                     {u.email}
-                    {u.last_sign_in_at ? ` · last login ${new Date(u.last_sign_in_at).toLocaleDateString("en-IN")}` : " · never logged in"}
+                    {u.last_sign_in_at ? ` · last login ${formatDate(u.last_sign_in_at)}` : " · never logged in"}
                   </span>
                 </span>
                 <button className="btn-secondary !min-h-10 shrink-0 !px-3 text-sm" onClick={() => setEditing(u)}>Edit</button>
@@ -111,7 +112,7 @@ function Users() {
             {history.map((h, i) => (
               <li key={i} className="py-2">
                 <b>{h.who}</b> {h.to === "owner" ? "was made owner" : "was changed to staff"} by {h.by}
-                <span className="block text-xs text-slate-500">{new Date(h.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span>
+                <span className="block text-xs text-slate-500">{dateTime(h.at)}</span>
               </li>
             ))}
           </ul>

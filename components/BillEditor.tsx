@@ -7,6 +7,7 @@ import { useBillGrid } from "@/lib/useIsDesktop";
 import { ItemSearch, type ItemInfo } from "./ItemSearch";
 import { DesktopBillView } from "./bill/DesktopBillView";
 import { CustomerSearchField } from "./bill/CustomerSearchField";
+import { DateField } from "./DateField";
 import {
   GROUP_META, linePricing, patchDisc, patchPrice, patchRate, useBillEditor,
   type BillState, type EditorLine,
@@ -135,9 +136,10 @@ function MobileBillView({ bill }: { bill: BillState }) {
                   placeholder={suggestedBillNo}
                   onChange={(e) => setBillNo(e.target.value)} />
               </label>
-              <label className="block text-sm">Date
-                <input className="input mt-1" type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} />
-              </label>
+              <div className="text-sm">
+                <span className="mb-1 block">Date</span>
+                <DateField value={billDate} onChange={setBillDate} />
+              </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
               {(["cash", "upi", "credit"] as const).map((p) => (

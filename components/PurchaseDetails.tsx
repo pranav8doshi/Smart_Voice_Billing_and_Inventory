@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { dateTime, rupees } from "@/lib/format";
+import { dateTime, formatDate, rupees } from "@/lib/format";
 import { stockChanges, type Purchase } from "@/lib/inventory/purchaseEdit";
 import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
 import { PurchaseChanges } from "./PurchaseChanges";
@@ -115,7 +115,7 @@ export function PurchaseDetails({ bill, onEdit, onCancelled }: {
             <details key={revision} className="mt-2 border-t border-slate-200 pt-2">
               <summary className="cursor-pointer">{action === "edit" ? "Edited" : "Cancelled"}{changed_by_name && ` by ${changed_by_name}`} · {dateTime(changed_at)}</summary>
               <p className="mt-2 font-medium">Before {action === "edit" ? "edit" : "cancellation"}</p>
-              <p>{[old.supplier_name, old.invoice_no && `#${old.invoice_no}`, old.invoice_date, rupees(old.bill_total ?? old.total)].filter(Boolean).join(" · ")}</p>
+              <p>{[old.supplier_name, old.invoice_no && `#${old.invoice_no}`, formatDate(old.invoice_date), rupees(old.bill_total ?? old.total)].filter(Boolean).join(" · ")}</p>
               <BillLines bill={old} />
             </details>
           ))}
