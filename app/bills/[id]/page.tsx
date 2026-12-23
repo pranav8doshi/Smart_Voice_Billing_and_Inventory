@@ -1,6 +1,5 @@
 "use client";
 import { balanceLabel, paymentSummary } from "@/lib/payments";
-import { formatDate } from "@/lib/format";
 import { Icon } from "@/components/Icon";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -62,7 +61,7 @@ export default function BillPage() {
     };
   });
 
-  // Totals: gross → Pkg/Scheme/Round off (only if not 0) → Bill Total; account box: previous + this bill = net due.
+  // Keep every adjustment visible on the customer bill, including zero amounts.
   const gross = Number(bill.items_total ?? lines.reduce((s, l) => s + l.amount, 0));
   const pkg = Number(bill.pkg_fwd ?? 0);
   const scheme = Number(bill.scheme ?? 0);
@@ -74,7 +73,8 @@ export default function BillPage() {
   const { payable, received, balanceAfter } = paymentSummary(previous, thisBill, String(savedReceived));
   const balance = Number(bill.balance_after ?? balanceAfter);
 
-  const date = formatDate(bill.bill_date || bill.created_at);
+  const date = new Date(bill.bill_date ? `${bill.bill_date}T00:00:00` : bill.created_at)
+    .toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" });
   const totalQty = lines.reduce((s, l) => s + l.qty, 0);
   const th = "border-r border-slate-400 px-2 py-1.5 font-semibold last:border-r-0";
   const td = "border-r border-slate-300 px-2 py-1 align-top last:border-r-0";
@@ -128,7 +128,7 @@ export default function BillPage() {
                   <td className={`${td} uppercase`}>{l.model || "—"}</td>
                   <td className={`${td} text-center tabular-nums`}>{l.qty}</td>
                   <td className={`${td} text-right tabular-nums`}>{money(l.mrpShown)}</td>
-                  <td className={`${td} text-right tabular-nums`}>{l.disc ? money(l.disc) : "—"}</td>
+                  <td className={`${td} text-right tabular-nums`}>{money(l.disc)}</td>
                   <td className={`${td} text-right font-medium tabular-nums`}>{money(l.amount)}</td>
                 </tr>
               ))}
@@ -146,9 +146,9 @@ export default function BillPage() {
               <div className="w-full max-w-72 space-y-1">
                 <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">Bill Breakdown</p>
                 <div className={line}><span>Gross Amount</span><span>{money(gross)}</span></div>
-                {pkg !== 0 && <div className={line}><span>Pkg.&amp;Fwd.</span><span>{money(pkg)}</span></div>}
-                {scheme !== 0 && <div className={line}><span>Scheme</span><span>- {money(scheme)}</span></div>}
-                {roundOff !== 0 && <div className={line}><span>Round Off</span><span>{roundOff > 0 ? "+" : ""}{money(roundOff)}</span></div>}
+                <div className={line}><span>Pkg.&amp;Fwd.</span><span>{money(pkg)}</span></div>
+                <div className={line}><span>Scheme</span><span>{scheme > 0 ? "- " : ""}{money(scheme)}</span></div>
+                <div className={line}><span>Round Off</span><span>{roundOff > 0 ? "+" : ""}{money(roundOff)}</span></div>
                 <div className={`${line} mt-2 items-baseline rounded border-2 border-slate-900 px-3 py-2`}>
                   <span className="text-sm font-bold uppercase">Bill Total</span>
                   <span className="text-xl font-extrabold">₹ {money(thisBill)}</span>
