@@ -22,6 +22,7 @@ function customerLoader(directory: boolean) {
   return async (term: string, signal: AbortSignal) => {
     const query = supabaseBrowser().from("customers")
       .select("id, name, phone, address, balance, updated_at")
+      .eq("archived", false)
       .order("updated_at", { ascending: false }).limit(directory ? 200 : 8);
     if (term) query.or(customerFilter(term, directory));
     const { data, error } = await query.abortSignal(signal);

@@ -827,6 +827,98 @@ describe("supplier bill corrections", () => {
   });
 });
 
+it("deletes only complete owner selections, reverses stock and net dues once and reserves bill numbers", async () => {
+  await db.exec("reset role; begin");
+  try {
+    await as(OWNER);
+    await db.exec("update items set qty = 20 where id = 18; set local role authenticated");
+    const checkout = async (received: number, bill_no?: number) => {
+      const result = await db.query<{ id: number }>("select submit_bill($1::jsonb) as id", [JSON.stringify({
+        payment_mode: "cash", customer_name: "Sample Buyer", customer_phone: "9887712345",
+        lines: [{ item_id: 18, qty: 2, unit_price: 50 }], received, bill_no,
+      })]);
+      return result.rows[0].id;
+    };
+    const keep = await checkout(10);
+    const ids = [await checkout(20), await checkout(140)];
+    const next = async () => Number((await db.query<{ n: number }>("select next_bill_no() n")).rows[0].n);
+    const number = await next();
+    const remove = (values: number[]) => db.query("select delete_bills($1::bigint[]) n", [values]);
+    const reject = async (run: () => Promise<unknown>, message: RegExp) => {
+      await db.exec("savepoint attempt");
+      await expect(run()).rejects.toThrow(message);
+      await db.exec("rollback to attempt");
+    };
+    await as(STAFF);
+    await reject(() => remove(ids), /Owner only/);
+    await as(OWNER);
+    await reject(() => remove([keep, -1]), /Selection changed/);
+    await reject(() => remove([keep, keep]), /Selection changed/);
+    expect((await remove(ids)).rows).toEqual([{ n: 2 }]);
+    await reject(() => remove(ids), /Selection changed/);
+    expect((await db.query("select qty from items where id=18")).rows).toEqual([{ qty: 18 }]);
+    expect((await db.query("select balance::float from customers where phone='9887712345'")).rows).toEqual([{ balance: 90 }]);
+    expect((await db.query("select id from bills where customer_phone='9887712345'")).rows).toEqual([{ id: keep }]);
+    expect(await next()).toBe(number);
+    await reject(() => checkout(100, number - 1), /already used/);
+    await checkout(100);
+    expect(await next()).toBe(number + 1);
+  } finally {
+    await db.exec("rollback; reset role");
+  }
+});
+
+describe("account ledgers", () => {
+  async function rpc(kind: string, action: string, ids: number[] = [], data = {}) {
+    const r = await db.query<{ result: { id: number; balance_after: number } }>(
+      "select public.accounts($1,$2,$3::bigint[],$4::jsonb) result", [kind, action, ids, JSON.stringify(data)]);
+    return r.rows[0].result;
+  }
+  it("protects financial actions and supplier records from staff", async () => {
+    await as(STAFF);
+    await db.exec("set role authenticated");
+    try {
+      await expect(rpc("supplier","list")).rejects.toThrow(/Owner only/);
+      await expect(rpc("supplier","pay",[1])).rejects.toThrow(/Owner only/);
+      await expect(rpc("customer","archive",[1])).rejects.toThrow(/Owner only/);
+      await expect(rpc("customer","save",[],{name:"Test",phone:"9544433221",amount:5})).rejects.toThrow(/permissions/);
+    } finally { await db.exec("reset role"); }
+  });
+  it.each(["supplier","customer"])("links %s payments, preserves receipts through merges and archives", async kind => {
+    await as(OWNER);
+    await db.exec("begin");
+    try {
+      await db.exec("update items set qty=20 where id=18; set local role authenticated");
+      const { id } = await rpc(kind,"save",[],{name:"Ledger One", phone:"9500011111",amount:200});
+      const other = await rpc(kind,"save",[],{name:"Ledger Two",phone:"9500011112",amount:10});
+      const payment = {request: OWNER,expected:200,amount:45.25,method:"UPI"};
+      if (kind === "customer") await as(STAFF);
+      const paid = await rpc(kind,"pay",[id],payment);
+      expect(paid.balance_after).toBe(154.75);
+      expect(await rpc(kind,"pay",[id],payment)).toEqual(paid);
+      await as(OWNER);
+      await rpc(kind,"merge",[other.id,id]);
+      await rpc(kind,"archive",[other.id]);
+      expect(await rpc(kind,"ledger",[other.id])).toMatchObject([{balance:164.75,archived:true,transactions:1}]);
+      await rpc(kind,"restore",[other.id]);
+      if (kind === "customer") {
+        await db.query("select submit_bill($1::jsonb)",[JSON.stringify({customer_id:other.id,
+          customer_name:"Ledger Two",customer_phone:"9500011112",payment_mode:"credit",received:0,
+          lines:[{item_id:18,qty:1,unit_price:100}]})]);
+        expect(await rpc(kind,"ledger",[other.id])).toMatchObject([{balance:264.75,transactions:2}]);
+      } else {
+        await db.exec("reset role; insert into purchases(supplier_name,supplier_norm,source,total,bill_total) values ('Ledger One','ledger one','manual',90,100); set local role authenticated");
+        expect(await rpc(kind,"ledger",[other.id])).toMatchObject([{balance:264.75,transactions:2,total_purchased:100}]);
+        await db.exec("reset role; update purchases set historical=true where supplier_norm='ledger one'; set local role authenticated");
+        expect(await rpc(kind,"ledger",[other.id])).toMatchObject([{balance:164.75,total_purchased:100}]);
+        await db.exec("reset role; update purchases set cancelled_at=now() where supplier_norm='ledger one'; set local role authenticated");
+        expect(await rpc(kind,"ledger",[other.id])).toMatchObject([{balance:164.75,total_purchased:0}]);
+      }
+      await expect(rpc(kind,"delete",[other.id])).rejects.toThrow(/Archive/);
+    } finally { await db.exec("rollback; reset role"); }
+  });
+});
+
 describe("supplier PDF import", () => {
   const saveScan = (payload: unknown) => db.query<{ id: number }>(
     "select public.record_purchase($1::jsonb, import_catalog => true) as id", [JSON.stringify(payload)]);

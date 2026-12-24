@@ -18,7 +18,8 @@ export const APP_SHORT_NAME = "Smart Billing";
 // Printed at the top of every customer bill.
 export const SHOP_NAME = "Vinod Auto Parts";
 export const SHOP_TAGLINE = ""; // optional second line under the shop name
-export const SHOP_ADDRESS = ""; // e.g. "Main Road, Pune · Mo. 98xxxxxxxx" ("" to hide)
+export const SHOP_PHONE = "8087547750";
+export const SHOP_ADDRESS = "Near Market Yard Gate, Tuljapur Road, Barshi.";
 
 export const RECORDINGS_BUCKET = "recordings";
 export const SUPPLIER_BILLS_BUCKET = "supplier-bills"; // photos / PDFs of supplier bills (kept for records)

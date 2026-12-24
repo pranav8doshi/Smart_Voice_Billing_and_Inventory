@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { OwnerOnly } from "@/components/Nav";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { formatDate, rupees } from "@/lib/format";
@@ -11,14 +12,16 @@ import type { Purchase } from "@/lib/inventory/purchaseEdit";
 export default function PurchasesPage() {
   return (
     <OwnerOnly>
-      <Purchases />
+      <Suspense fallback={<p>Loading…</p>}><Purchases /></Suspense>
     </OwnerOnly>
   );
 }
 
 function Purchases() {
+  const id = Number(useSearchParams().get("id")) || null;
+  const [single, setSingle] = useState(id);
   const [rows, setRows] = useState<Purchase[] | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(id);
   const [q, setQ] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
 
@@ -42,7 +45,8 @@ function Purchases() {
       .order("id", { referencedTable: "purchase_items" })
       .order("created_at", { ascending: false })
       .limit(100);
-    if (!showCancelled) query = query.is("cancelled_at", null);
+    if (single) query = query.eq("id", single);
+    else if (!showCancelled) query = query.is("cancelled_at", null);
     const term = q.trim().replace(/[%_,()]/g, "");
     if (term) query = query.or(`supplier_name.ilike.%${term}%,invoice_no.ilike.%${term}%`);
     query.then(({ data, error }) => {
@@ -53,7 +57,7 @@ function Purchases() {
     return () => {
       alive = false;
     };
-  }, [q, refresh, showCancelled]);
+  }, [q, refresh, showCancelled, single]);
 
   if (editing) return <EditPurchase bill={editing}
     onDiscard={() => reload("")} onSaved={() => { setQ(""); reload("Changes saved."); }} />;
@@ -64,7 +68,10 @@ function Purchases() {
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Supplier Bills</h1>
         <Link href="/inventory/purchase" className="btn-primary !min-h-10 !px-3 text-sm">＋ New Bill</Link>
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <Link href="/suppliers" className="text-sm font-semibold text-emerald-800">Supplier accounts</Link>
+      {single ? <button className="ml-4 text-sm font-semibold text-emerald-800" onClick={() => {
+        setSingle(null); setOpen(null); window.history.replaceState(null, "", "/inventory/purchases");
+      }}>Show all bills</button> : <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <input className="input min-w-48 flex-1" aria-label="Search supplier or bill number" placeholder="Search supplier or bill no."
           value={q} onChange={(e) => { setQ(e.target.value); setNotice(""); }} />
         <label className="flex min-h-10 items-center gap-2 text-sm text-slate-700">
@@ -72,7 +79,7 @@ function Purchases() {
             onChange={e => { setRows(null); setShowCancelled(e.target.checked); setNotice(""); }} />
           Show cancelled
         </label>
-      </div>
+      </div>}
       {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : !rows ? <p className="py-6 text-center text-slate-500">Loading…</p> : rows.length === 0 ? (
         <p className="py-6 text-center text-slate-500">{q.trim() ? "No matching bills." : showCancelled ? "No supplier bills yet." : "No active supplier bills."}</p>

@@ -127,4 +127,8 @@ main:has(.bill-grid) { padding-bottom: 0; }
 
 @media print {
   @page { size: A4; margin: 10mm; }
+  body:has(.bill-sheet) { min-height: 0; }
+  .bill-sheet { break-inside: avoid; print-color-adjust: exact; }
+  .bill-sheet + .bill-sheet { break-before: page; }
+  .bill-sheet svg { max-height: 276mm; }
 }

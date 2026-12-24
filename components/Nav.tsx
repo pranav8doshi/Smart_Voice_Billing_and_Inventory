@@ -11,7 +11,8 @@ const LINKS: NavLink[] = [
   { href: "/bills", label: "Past Bills", icon: "receipt", owner: false },
   { href: "/customers", label: "Customers", icon: "users", owner: false },
   { href: "/inventory", label: "Stock", icon: "box", owner: false },
-  { href: "/inventory/purchases", label: "Supplier Bills", short: "Suppliers", icon: "inbox", owner: true },
+  { href: "/suppliers", label: "Suppliers", icon: "inbox", owner: true },
+  { href: "/inventory/purchases", label: "Supplier Bills", icon: "receipt", owner: true },
   { href: "/dashboard", label: "Dashboard", icon: "chart", owner: true },
 ];
 
@@ -51,7 +52,7 @@ function SidebarLinks() {
 export function Nav() {
   const { profile } = useAuth();
   const path = usePathname();
-  const links = LINKS.filter(l => !l.owner || profile.role === "owner");
+  const links = LINKS.filter(l => l.href !== "/inventory/purchases" && (!l.owner || profile.role === "owner"));
 
   return (
     <>
@@ -72,7 +73,7 @@ export function Nav() {
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur print:hidden md:hidden">
         <ul className="mx-auto flex max-w-xl">
           {links.map((l) => {
-            const on = isActive(path, l.href);
+            const on = isActive(path, l.href) || (l.href === "/suppliers" && isActive(path, "/inventory/purchases"));
             return (
               <li key={l.href} className="min-w-0 flex-1">
                 <Link href={l.href} aria-current={on ? "page" : undefined}

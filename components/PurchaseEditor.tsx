@@ -56,8 +56,9 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
           return next;
         }));
     }
-    supabaseBrowser().from("purchases").select("supplier_name").order("created_at", { ascending: false }).limit(200)
-      .then(({ data }) => setSuppliers(Array.from(new Set((data ?? []).map((d) => d.supplier_name)))));
+    supabaseBrowser().rpc("accounts", { p_kind: "supplier", p_action: "list" })
+      .then(({ data }) => setSuppliers((data ?? []).filter((s: { archived: boolean }) => !s.archived)
+        .map((s: { name: string }) => s.name)));
   }, [initialLines]);
 
   function update(key: string, patch: Partial<DraftLine>) {

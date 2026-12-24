@@ -11,12 +11,12 @@ import { PurchaseTable } from "@/components/PurchaseTable";
 import { savedLines, type Purchase } from "@/lib/inventory/purchaseEdit";
 
 const viewer = vi.hoisted(() => ({ role: "owner" }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/inventory/purchase" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/inventory/purchase", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/AuthProvider", () => ({
   useAuth: () => ({ profile: { role: viewer.role, user_id: "test", name: "Operator" }, session: { user: {} } }),
 }));
 vi.mock("@/lib/useSearch", () => ({
-  useCustomers: () => ({ loading: false, rows: [{ id: 1, name: "Buyer", balance: 50 }] }),
+  useSearch: () => ({ loading: false, rows: [{ id: 1, name: "Buyer", balance: 50, archived: false }] }),
 }));
 vi.mock("@/lib/inventory/useStockRows", () => ({
   useStockRows: () => ({ rows: [{ id: 1, brand: "Test", description: "Lever", qty: 2, search_text: "lever", vehicle_models: [] }] }),
@@ -32,7 +32,10 @@ it.each(["owner", "staff"])("keeps navigation and customer actions appropriate f
   expect(nav.includes("Supplier Bills")).toBe(owner);
   expect(nav.includes("Dashboard")).toBe(owner);
   expect(header.includes("Manage Team")).toBe(owner);
-  expect(directory.includes("Delete")).toBe(owner);
+  expect(directory.includes("Manage")).toBe(owner);
+  expect(directory).toContain("More options for Buyer");
+  expect(directory).not.toMatch(/WhatsApp|Delete/);
+  expect(nav.includes('href="/suppliers"')).toBe(owner);
   expect(directory).toContain("Edit");
   expect(directory).toContain("50.00");
 });

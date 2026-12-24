@@ -71,7 +71,14 @@ Printed names and part numbers are specific to the bill. For existing parts, pri
 
 ### Customer permissions
 
-Apply [the customer permissions migration](supabase/migrations/20261221023745_customer_balance_permissions.sql) after the earlier migrations. Staff can create customers with a zero balance, update contact details and record payments through billing. Only owners can delete customers or manually change a balance. Billing uses the saved balance automatically. An owner can select **Edit** beside **Previous balance** to override it or **Reset** to restore the automatic amount.
+Apply the customer permissions, bill deletion and account ledger migrations in order before deploying. Staff can create customers with a zero balance, edit contact details and record payments. Only owners can manage supplier accounts, merge, archive, delete or adjust a balance manually.
+
+### Accounts and statements
+
+- In **Customers**, use **⋮ → Receive payment** to record cash, UPI or bank payments made outside checkout. Payments already recorded on a bill are included automatically. Saving produces a receipt and updates the next bill’s previous balance.
+- In **Suppliers**, use **Bills** to open supplier invoices. Total purchased includes all non-cancelled invoices, using the printed total or the line total if no printed total was entered. Choose a date range in purchase history to see that period’s total.
+- Owners can open an account to view its ledger, filter dates, reprint receipts or share an A4 statement. Customer opening balances include manual corrections. **Manage** supports bulk statements, contact exports, archiving and merging. A merge combines balances and keeps the chosen contact. Only empty, zero-balance accounts can be deleted from the directory.
+- In **Past Bills**, **Manage** applies to the current page. Deleting bills restores stock, reverses the net balance changes and reserves their bill numbers. It does not issue refunds.
 
 ### Checking voice accuracy without extra API calls
 
