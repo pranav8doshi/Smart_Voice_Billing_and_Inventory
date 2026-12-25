@@ -996,3 +996,26 @@ describe("supplier PDF import", () => {
     });
   }
 });
+
+it("owner quick stock saves the count once, protects staff access and deducts only on submit", async () => {
+  const part = { brand: "Quick", description: "Brake shoe", part_number: "Q-120", mrp: 500 };
+  const save = async (p: object, count: number, needed = 2) => (await db.query<{ item: {id:number; qty:number} }>(
+    "select public.owner_bill_stock($1::jsonb, $2, $3) item", [JSON.stringify(p), count, needed])).rows[0].item;
+  await as(STAFF);
+  await expect(save(part, 5)).rejects.toThrow(/owner only/);
+  await as(OWNER);
+  await expect(save(part, 1)).rejects.toThrow(/physical stock/i);
+  const item = await save(part, 5);
+  expect(item.qty).toBe(5);
+  await expect(save({ ...part, part_number: "q 120" }, 5)).rejects.toThrow(/already exists/i);
+  const edit = { id: item.id, expected: 5 };
+  await as(STAFF);
+  await expect(save(edit, 6)).rejects.toThrow(/owner only/);
+  await as(OWNER);
+  expect((await save(edit, 6)).qty).toBe(6);
+  await expect(save(edit, 8)).rejects.toThrow(/stock changed/i);
+  const moves = await db.query("select delta, note from public.stock_movements where item_id=$1 order by id", [item.id]);
+  expect(moves.rows).toEqual([5,1].map(delta => ({delta, note:"Stock added during billing"})));
+  await db.query("select public.submit_bill($1::jsonb)", [JSON.stringify({payment_mode:"cash",lines:[{item_id:item.id,qty:2,source:"manual"}]})]);
+  expect((await db.query("select qty from public.items where id=$1",[item.id])).rows).toEqual([{qty:4}]);
+});

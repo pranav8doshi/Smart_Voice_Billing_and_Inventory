@@ -43,6 +43,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
   // Keyboard shortcuts: F2 = item search, F10 / Ctrl+S = save, Ctrl+Delete = cancel bill.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (bill.stock) return;
       if (document.querySelector("#account-menu:popover-open, #tablet-menu:popover-open")) return;
       if (e.key === "F2") { e.preventDefault(); focusEntry(); }
       else if (e.key === "F10" || (e.ctrlKey && e.key.toLowerCase() === "s")) { e.preventDefault(); if (editable) submit(); }
@@ -181,7 +182,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
                 editable={editable} isOwner={isOwner} onChange={(p) => update(l.key, p)} />
             ))}
             {editable && (
-              <ItemEntry td={td} onPick={(it) => {
+              <ItemEntry td={td} onStock={isOwner ? (query, item) => bill.setStock({ query, item }) : undefined} onPick={(it) => {
                 const key = pickItem(it, null);
                 focusCell(key, "qty");
               }} />
@@ -254,7 +255,7 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
               <h2 className="font-semibold">{picker.lineKey ? "Choose the correct part" : "Add item"}</h2>
               <button className="rounded border border-slate-300 px-3 py-1" onClick={() => setPicker(null)}>Close (Esc)</button>
             </div>
-            <ItemSearch autoFocus onPick={(it) => { const key = pickItem(it); focusCell(key, "qty"); }} />
+            <ItemSearch autoFocus onStock={isOwner ? (query, item) => bill.setStock({ query, item, lineKey: picker.lineKey }) : undefined} onPick={(it) => { const key = pickItem(it); focusCell(key, "qty"); }} />
           </div>
         </div>
       )}
@@ -304,6 +305,8 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
                   title="Swap to this part">↔ {voiceOptionLabel(alt)}</button>
               ) : null;
             })}
+            {isOwner && low && item && <button className="rounded border border-emerald-500 bg-white px-2 text-xs font-semibold text-emerald-800"
+              onClick={() => bill.setStock({ query: "", item, lineKey: line.key })}>Correct stock</button>}
             {(!item || line.group !== "added") && (
               <button className="rounded border border-slate-300 bg-white px-1.5 text-[11px] hover:bg-slate-50" onClick={onFind}>
                 {item ? "change" : "find part"}
@@ -360,7 +363,7 @@ function GridRow({ index, line, item, bill, td, cellIn, editable, isOwner, onCha
  * The green entry row: type a part code or name; ↑/↓ to choose, Enter to add.
  * An exact part-code match is first, so typing the code + Enter adds it straight away.
  */
-function ItemEntry({ td, onPick }: { td: string; onPick: (item: ItemInfo) => void }) {
+function ItemEntry({ td, onPick, onStock }: { td: string; onStock?: (query: string, item?: ItemInfo) => void; onPick: (item: ItemInfo) => void }) {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
@@ -391,6 +394,7 @@ function ItemEntry({ td, onPick }: { td: string; onPick: (item: ItemInfo) => voi
       <tr className="sticky top-7 z-[5] bg-emerald-50">
         <td className={td + " text-center text-slate-400"}>▸</td>
         <td className={td} colSpan={10}>
+          <div className="flex items-center gap-2">
           <input id="bill-item-entry" autoComplete="off" aria-label="Search parts" enterKeyHint="search"
             className="h-8 w-full rounded border border-emerald-400 bg-white px-2 text-[13px] outline-none focus:ring-2 focus:ring-emerald-200"
             placeholder="Search part number, name, company or model"
@@ -408,6 +412,9 @@ function ItemEntry({ td, onPick }: { td: string; onPick: (item: ItemInfo) => voi
               else if (e.key === "Enter") { e.preventDefault(); choose(shown[active]); }
               else if (e.key === "Escape") { setOpen(false); setQ(""); }
             }} />
+          {onStock && <button className="shrink-0 rounded bg-emerald-700 px-3 py-2 text-xs font-semibold text-white"
+            onClick={() => onStock(q.trim())}>+ Add new item &amp; stock</button>}
+          </div>
           {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
         </td>
       </tr>
@@ -427,7 +434,8 @@ function ItemEntry({ td, onPick }: { td: string; onPick: (item: ItemInfo) => voi
             <td className={cell + " font-mono text-xs"}>{r.part_number}</td>
             <td className={cell + " uppercase"}>{r.description}{models.length ? " · " + models.join("/") : ""}</td>
             <td className={cell + " text-xs uppercase text-slate-500"}>{r.brand}</td>
-            <td className={cell + " text-right " + (r.qty > 0 ? "text-slate-600" : "font-semibold text-red-600")}>{r.qty > 0 ? r.qty : "Out"}</td>
+            <td className={cell + " text-right " + (r.qty > 0 ? "text-slate-600" : "font-semibold text-red-600")}>{r.qty > 0 ? r.qty : onStock ? <button className="underline"
+              onClick={e => { e.stopPropagation(); onStock(q, r); }}>Add stock</button> : "Out"}</td>
             <td className={cell} />
             <td className={cell + " text-right"}>{rate}</td>
             <td className={cell + " text-right text-slate-500"}>—</td>

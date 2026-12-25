@@ -5,6 +5,7 @@ import { Icon } from "@/components/Icon";
 import { itemLabel, rupees, stockLabel, voiceOptionLabel } from "@/lib/format";
 import { useBillGrid } from "@/lib/useIsDesktop";
 import { ItemSearch, type ItemInfo } from "./ItemSearch";
+import { QuickStock } from "./bill/QuickStock";
 import { DesktopBillView } from "./bill/DesktopBillView";
 import { CustomerSearchField } from "./bill/CustomerSearchField";
 import { DateField } from "./DateField";
@@ -20,7 +21,10 @@ export function BillEditor({ sessionId }: { sessionId?: string }) {
   if (sessionId && !bill.loading && !bill.session) return <p role="alert" className="p-6">{bill.error ?? "Session not found"}</p>;
   if (bill.session?.status === "discarded") return <p className="p-6">This recording was discarded.</p>;
   if (bill.loading) return <p className="p-6 text-center">Loading…</p>;
-  return grid ? <DesktopBillView bill={bill} /> : <MobileBillView bill={bill} />;
+  return <>
+    {grid ? <DesktopBillView bill={bill} /> : <MobileBillView bill={bill} />}
+    {bill.isOwner && bill.stock && <QuickStock bill={bill} stock={bill.stock} />}
+  </>;
 }
 
 function MobileBillView({ bill }: { bill: BillState }) {
@@ -87,6 +91,8 @@ function MobileBillView({ bill }: { bill: BillState }) {
                       {item && (
                         <p className={`text-xs ${item.qty > 0 ? "text-slate-500" : "text-red-600"}`}>
                           {stockLabel(item.qty)}
+                          {isOwner && lowStock && !submitted && !processing && <button className="ml-2 font-semibold text-emerald-800 underline"
+                            onClick={() => bill.setStock({ query: "", item, lineKey: l.key })}>Correct stock</button>}
                           {lowStock && <span className="ml-1 font-semibold text-red-600">· not enough stock</span>}
                         </p>
                       )}
@@ -207,7 +213,8 @@ function MobileBillView({ bill }: { bill: BillState }) {
             <button className="btn-secondary !min-h-10" onClick={() => setPicker(null)}>Close</button>
           </div>
           <div className="flex-1 overflow-y-auto p-4">
-            <ItemSearch autoFocus onPick={(it) => pickItem(it)} />
+            <ItemSearch autoFocus onPick={(it) => pickItem(it)}
+              onStock={isOwner ? (query, item) => bill.setStock({ query, item, lineKey: picker.lineKey }) : undefined} />
           </div>
         </div>
       )}

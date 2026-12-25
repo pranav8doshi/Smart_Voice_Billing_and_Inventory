@@ -25,10 +25,12 @@ export type ItemInfo = {
  */
 export function ItemSearch({
   onPick,
+  onStock,
   autoFocus,
   placeholder = "Search part, company, model, part no…",
 }: {
   onPick: (item: ItemInfo) => void;
+  onStock?: (query: string, item?: ItemInfo) => void;
   autoFocus?: boolean;
   placeholder?: string;
 }) {
@@ -84,6 +86,7 @@ export function ItemSearch({
       {searching && !error && !loading && results.length === 0 && (
         <p className="px-1 pt-3 text-sm text-slate-500">No parts found for “{q.trim()}”.</p>
       )}
+      {onStock && <button className="btn-secondary mt-3 w-full" onClick={() => onStock(q.trim())}>+ Add new item &amp; stock</button>}
       <ul className="mt-2 divide-y divide-slate-100">
         {list.map((r) => (
           <li key={r.id}>
@@ -100,6 +103,8 @@ export function ItemSearch({
                 </span>
               </span>
             </button>
+            {onStock && r.qty <= 0 && <button className="mb-2 px-2 text-sm font-semibold text-emerald-800 underline"
+              onClick={() => onStock(q, r)}>Update stock &amp; add to bill</button>}
           </li>
         ))}
       </ul>

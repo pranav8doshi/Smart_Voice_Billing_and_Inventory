@@ -132,6 +132,7 @@ export function useBillEditor(sessionId?: string) {
   const [billNo, setBillNo] = useState<string | null>(null);
   const [suggestedBillNo, setSuggestedBillNo] = useState("");
   const [billDate, setBillDate] = useState(() => formatDate(new Date()));
+  const [stock, setStock] = useState<{ query: string; item?: ItemInfo; lineKey?: string | null } | null>(null);
   const [picker, setPicker] = useState<{ lineKey: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -332,6 +333,22 @@ export function useBillEditor(sessionId?: string) {
     return key;
   }
 
+  function applyStock(item: ItemInfo, quantity: number, pricing: Pick<Partial<EditorLine>, "disc" | "unit_price">) {
+    if (!isOwner || !stock) return;
+    const target = lines.find(l => l.key === stock.lineKey);
+    if (target?.item_id === item.id) {
+      // Keep negotiated prices and voice metadata on a correction.
+      setItems(prev => new Map(prev).set(item.id, item));
+      update(target.key, { qty: quantity, checked: true });
+      setPicker(null);
+    } else {
+      const key = pickItem(item, stock.lineKey ?? null);
+      const existing = !stock.lineKey && lines.find(l => l.key === key && l.checked);
+      update(key, { ...pricing, qty: quantity + (existing ? existing.qty : 0) });
+    }
+    setStock(null);
+  }
+
   /** Swap a line to one of the AI's alternatives. */
   function chooseAlternative(line: EditorLine, altId: number) {
     const alt = items.get(altId);
@@ -353,7 +370,7 @@ export function useBillEditor(sessionId?: string) {
 
   /** Throw this bill away without saving (a recording is marked discarded so it leaves "Waiting for review"). */
   async function cancelBill() {
-    if (lines.length > 0 && !window.confirm("Cancel this bill? Nothing will be saved and stock won't change.")) return;
+    if (lines.length > 0 && !window.confirm("Cancel this bill? No sale will be recorded. Stock changes already saved will remain.")) return;
     setBusy(true);
     if (sessionId) {
       const res = await apiFetch(`/api/sessions/${sessionId}/discard`, { method: "POST" }).catch(() => null);
@@ -476,7 +493,7 @@ export function useBillEditor(sessionId?: string) {
     prevOverride, setPrevOverride, prevBalance, prevUsed,
     payable, received, setReceivedOverride, lookupMessage, mismatch, incompleteMobile,
     billNo, setBillNo, suggestedBillNo, billDate, setBillDate,
-    picker, setPicker, busy, error, showTranscript, setShowTranscript,
+    stock, setStock, applyStock, picker, setPicker, busy, error, showTranscript, setShowTranscript,
     billLines, total, totalQty, grand, balanceAfter,
     include, update, pickItem, chooseAlternative, removeLine, cancelBill, retry, submit,
   };
