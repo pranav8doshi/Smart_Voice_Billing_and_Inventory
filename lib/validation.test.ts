@@ -4,8 +4,9 @@ import { passwordError, mobileNumber, validAmount, needsMobile } from "./validat
 it.each(["Abcdefg!", "lowercase!", "Capital123", "Capital  ", "A!" + "a".repeat(71)])("rejects an invalid new password", password => {
   expect(passwordError(password)).toBeTruthy();
 });
-it("accepts nine characters with uppercase and punctuation, without requiring a digit", () => {
-  expect(passwordError("Abcdefgh!")).toBeNull();
+it("requires a long passphrase for new credentials", () => {
+  expect(passwordError("Abcdefgh!")).toBeTruthy();
+  expect(passwordError("Orange clouds drift!")).toBeNull();
 });
 it.each(["", "123456789", "12345678901", "1234A567890", "123.4567890", "-1234567890", "1234567890-", "919876543210"])("rejects malformed mobile %s", value => {
   expect(mobileNumber(value)).toBeNull();

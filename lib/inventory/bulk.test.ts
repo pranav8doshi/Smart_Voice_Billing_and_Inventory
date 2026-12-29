@@ -23,7 +23,7 @@ describe("buildChanges", () => {
   });
 
   it("counted qty of 0 is a real change", () => {
-    expect(buildChanges(new Map([[18, { count: "0" }]]), byId).list).toEqual([{ item_id: 18, set_qty: 0 }]);
+    expect(buildChanges(new Map([[18, { count: "0" }]]), byId).list).toEqual([{ item_id: 18, set_qty: 0, expected_qty: 3 }]);
   });
 
   it("flags rows with both counted and received qty", () => {

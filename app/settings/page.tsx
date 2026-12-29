@@ -25,7 +25,7 @@ function Users() {
   const me = useAuth().profile.user_id;
   const [users, setUsers] = useState<User[] | null>(null);
   const [history, setHistory] = useState<RoleChange[]>([]);
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", currentPassword: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
@@ -53,12 +53,13 @@ function Users() {
     if (issue) return setMsg({ ok: false, text: issue });
     setBusy(true);
     setMsg(null);
+    setForm({ ...form, password: "", currentPassword: "" });
     const res = await apiFetch("/api/users", { method: "POST", body: JSON.stringify(form) });
     const body = await res.json();
     setBusy(false);
     if (!res.ok) return setMsg({ ok: false, text: body.error ?? "Failed" });
     setMsg({ ok: true, text: `Staff login ready for ${form.email}. They can log in now.` });
-    setForm({ name: "", email: "", password: "" });
+    setForm({ name: "", email: "", password: "", currentPassword: "" });
     setReload((n) => n + 1);
   }
 
@@ -98,7 +99,8 @@ function Users() {
           <h3 className="text-sm font-semibold">Add staff</h3>
           <input className="input" placeholder="Name" maxLength={60} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <input className="input" type="email" placeholder="Login email" maxLength={254} required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <input className="input" type="password" autoComplete="new-password" placeholder="New password" required minLength={9} aria-describedby="password-help" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <input className="input" type="password" autoComplete="new-password" placeholder="New password" required minLength={15} aria-describedby="password-help" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <input className="input" type="password" autoComplete="current-password" placeholder="Your owner password to confirm" required value={form.currentPassword} onChange={e => setForm({ ...form, currentPassword: e.target.value })} />
           <p id="password-help" className="text-xs text-slate-600">{PASSWORD_HINT}</p>
           <button className="btn-primary w-full" disabled={busy}>{busy ? "Creating…" : "Add staff"}</button>
           <p className="text-xs text-slate-500">To add another owner: add them as staff first, then Edit → Make owner.</p>
@@ -141,7 +143,11 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
   async function call(path: string, method: string, body: Record<string, unknown>, doneText: string) {
     setErr(null);
     setBusy(true);
-    const res = await apiFetch(path, { method, body: JSON.stringify({ user_id: user.user_id, ...body }) });
+    if (!myPassword) { setBusy(false); setErr("Enter your own password to confirm."); return false; }
+    setMyPassword("");
+    setPassword("");
+    const confirmation = path === "/api/users/role" ? {} : { currentPassword: myPassword };
+    const res = await apiFetch(path, { method, body: JSON.stringify({ user_id: user.user_id, ...confirmation, ...body }) });
     const out = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) {
@@ -180,9 +186,13 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
         <label className="block text-sm">Name
           <input className="input mt-1" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label className="block text-sm">New password (leave empty to keep)
-          <input className="input mt-1" type="password" autoComplete="new-password" minLength={9} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password" />
+        {(isMe || user.role !== "owner") && <label className="block text-sm">New password (leave empty to keep)
+          <input className="input mt-1" type="password" autoComplete="new-password" minLength={15} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password" />
           <span className="text-xs text-slate-600">{PASSWORD_HINT}</span>
+        </label>}
+        <label className="block text-sm">Your current password to confirm changes
+          <input className="input mt-1" type="password" autoComplete="current-password"
+            value={myPassword} onChange={e => setMyPassword(e.target.value)} />
         </label>
         <div className="flex gap-2">
           <button className="btn-secondary flex-1" onClick={onClose}>Cancel</button>
@@ -198,8 +208,6 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
                   ? <>Make <b>{user.name}</b> an <b>owner</b>? They will be able to change prices and stock, see the Dashboard and manage logins. You stay an owner.</>
                   : <>Remove owner rights from <b>{user.name}</b>{isMe ? " (yourself)" : ""}? They become staff.</>}
               </p>
-              <input className="input" type="password" autoComplete="current-password" placeholder="Your password, to confirm"
-                value={myPassword} onChange={(e) => setMyPassword(e.target.value)} />
               <div className="flex gap-2">
                 <button className="btn-secondary flex-1" onClick={() => { setConfirmRole(null); setMyPassword(""); setErr(null); }}>Back</button>
                 <button className={`${confirmRole === "owner" ? "btn-primary" : "btn-danger"} flex-1`} onClick={changeRole} disabled={busy}>

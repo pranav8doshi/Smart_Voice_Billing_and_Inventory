@@ -3,8 +3,11 @@
 //
 // Usage:
 //   npm run recover:owner -- someone@example.com                      # existing account → owner
-//   npm run recover:owner -- someone@example.com --password=ExampleOnly!  # also set a new password
+//   npm run recover:owner -- someone@example.com --password  # also set a new password
 //   (if the email has no account yet, --password is required and the account is created)
+import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
+import { screenPassword } from "../lib/passwordScreen";
 import { z } from "zod";
 import { passwordError } from "../lib/validation";
 import { config } from "dotenv";
@@ -14,10 +17,25 @@ config({ path: [".env.local", ".env"], quiet: true });
 
 async function main() {
   const email = process.argv.slice(2).find((a) => !a.startsWith("--"))?.trim().toLowerCase();
-  const password = process.argv.find((a) => a.startsWith("--password="))?.slice("--password=".length);
-  if (!email || !z.email().safeParse(email).success || email.length > 254) throw new Error("Usage: npm run recover:owner -- email@example.com [--password=ExampleOnly!]");
+  if (process.argv.some(a => a.startsWith("--password="))) throw new Error("Use --password without a value to enter it privately.");
+  let password: string | undefined;
+  if (process.argv.includes("--password")) {
+    if (!process.stdin.isTTY) throw new Error("Open an interactive terminal to enter the password.");
+    const reader = createInterface({ input: process.stdin, output: new Writable({ write(_chunk, _encoding, done) { done(); } }), terminal: true });
+    try {
+      console.log("Enter the new password (hidden)");
+      password = await reader.question("");
+      console.log("Repeat it (hidden)");
+      if (await reader.question("") !== password) throw new Error("Passwords differ.");
+    } finally { reader.close(); }
+  }
+  if (!email || !z.email().safeParse(email).success || email.length > 254) throw new Error("Usage: npm run recover:owner -- email@example.com [--password]");
   const issue = password === undefined ? null : passwordError(password);
   if (issue) throw new Error(issue);
+  if (password) {
+    const warning = await screenPassword(password);
+    if (warning) throw new Error(warning);
+  }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -33,7 +51,7 @@ async function main() {
   }
 
   if (!user) {
-    if (!password) throw new Error(`No account for ${email}. Add --password=... to create it.`);
+    if (!password) throw new Error(`No account for ${email}. Add --password to create it.`);
     const { data, error } = await db.auth.admin.createUser({
       email, password, email_confirm: true, app_metadata: { shop_role: "owner" },
       user_metadata: { name: email.split("@")[0] },

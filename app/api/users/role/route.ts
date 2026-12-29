@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { createClient } from "@supabase/supabase-js";
+import { confirmOwner } from "@/lib/server/ownerPassword";
 import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
 const Body = z.object({
@@ -18,17 +18,7 @@ export async function POST(req: Request) {
     const body = await readBody(req, Body);
     const db = supabaseAdmin();
 
-    // Re-confirm the caller's password with a throwaway, non-persistent client.
-    const { data: me } = await db.auth.admin.getUserById(caller.id);
-    const email = me.user?.email;
-    if (!email) throw new HttpError(400, "Your account has no email");
-    const publishable = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const check = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, publishable!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const { error: pwErr } = await check.auth.signInWithPassword({ email, password: body.password });
-    if (pwErr) throw new HttpError(403, "Your password is wrong");
-    await check.auth.signOut({ scope: "local" }).catch(() => {});
+    await confirmOwner(caller.id, body.password);
 
     const { data: target } = await db.from("profiles").select("role, disabled, name").eq("user_id", body.user_id).maybeSingle();
     if (!target) throw new HttpError(404, "User not found");

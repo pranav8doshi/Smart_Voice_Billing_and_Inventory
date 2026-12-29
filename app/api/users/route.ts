@@ -1,6 +1,7 @@
 import { passwordError } from "@/lib/validation";
 import { z } from "zod";
-import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { confirmOwner } from "@/lib/server/ownerPassword";
+import { screenPassword } from "@/lib/passwordScreen";
 import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
 const BAN_FOREVER = "876000h"; // ~100 years
@@ -11,41 +12,33 @@ const NewPassword = z.string().superRefine((password, ctx) => {
 });
 
 const CreateBody = z.object({
+  currentPassword: z.string().min(1).max(256),
   name: z.string().trim().min(1).max(60),
   email: z.string().trim().toLowerCase().max(254).email(),
   password: NewPassword,
 });
 
 const PatchBody = z.object({
+  currentPassword: z.string().min(1).max(256),
   user_id: z.string().uuid(),
   name: z.string().trim().min(1).max(60).optional(),
   password: NewPassword.optional(),
   disabled: z.boolean().optional(),
 });
 
-async function findUserByEmail(db: SupabaseClient, email: string): Promise<User | null> {
-  for (let page = 1; page <= 20; page++) {
-    const { data, error } = await db.auth.admin.listUsers({ page, perPage: 200 });
-    if (error) throw new HttpError(500, error.message);
-    const hit = data.users.find((u) => u.email?.toLowerCase() === email);
-    if (hit) return hit;
-    if (data.users.length < 200) return null;
-  }
-  return null;
+async function verifyNewPassword(password: string) {
+  const issue = await screenPassword(password);
+  if (issue) throw new HttpError(400, issue);
 }
 
-/**
- * Owner adds a staff login. Creates the auth user (or adopts an existing one with that email),
- * then writes the staff profile directly — Supabase sets app_metadata after the auth insert,
- * so the DB trigger can't be relied on for staff.
- */
 export async function POST(req: Request) {
   return handle(async () => {
-    await requireCaller(req, { owner: true });
+    const caller = await requireCaller(req, { owner: true });
     const body = await readBody(req, CreateBody);
+    await confirmOwner(caller.id, body.currentPassword);
+    await verifyNewPassword(body.password);
     const db = supabaseAdmin();
 
-    let userId: string;
     const { data, error } = await db.auth.admin.createUser({
       email: body.email,
       password: body.password,
@@ -53,26 +46,8 @@ export async function POST(req: Request) {
       user_metadata: { name: body.name },
       app_metadata: { shop_role: "staff" },
     });
-    if (data?.user) {
-      userId = data.user.id;
-    } else {
-      const existing = /already|registered|exists/i.test(error?.message ?? "") ? await findUserByEmail(db, body.email) : null;
-      if (!existing) throw new HttpError(400, error?.message ?? "Could not create user");
-      const { data: prof, error: lookupError } = await db.from("profiles").select("role").eq("user_id", existing.id).maybeSingle();
-      if (lookupError) throw new HttpError(500, "Could not verify the existing account");
-      if (prof?.role === "staff") throw new HttpError(409, "Staff login already exists. Edit it in Manage Team.");
-      if (prof?.role === "owner") throw new HttpError(400, "That email is the owner account");
-      const { error: upErr } = await db.auth.admin.updateUserById(existing.id, {
-        password: body.password,
-        email_confirm: true,
-        user_metadata: { ...existing.user_metadata, name: body.name },
-        app_metadata: { ...existing.app_metadata, shop_role: "staff" },
-        ban_duration: "none",
-      });
-      if (upErr) throw new HttpError(400, upErr.message);
-      userId = existing.id;
-    }
-
+    if (error || !data.user) throw new HttpError(400, "Could not create login. Check the email or edit the existing login.");
+    const userId = data.user.id;
     const { error: pErr } = await db
       .from("profiles")
       .upsert({ user_id: userId, name: body.name, role: "staff", disabled: false }, { onConflict: "user_id" });
@@ -122,7 +97,12 @@ export async function PATCH(req: Request) {
 
     const { data: prof } = await db.from("profiles").select("role").eq("user_id", body.user_id).maybeSingle();
     if (!prof) throw new HttpError(404, "User not found");
-    if (prof.role === "owner" && body.disabled) {
+    if (prof.role === "owner" && body.password && caller.id !== body.user_id) {
+      throw new HttpError(403, "Each owner must change their own password.");
+    }
+    await confirmOwner(caller.id, body.currentPassword);
+    if (body.password) await verifyNewPassword(body.password);
+    if (prof.role === "owner" && body.disabled !== undefined) {
       throw new HttpError(400, "Owners can't be disabled. Remove their owner rights first (they become staff).");
     }
     if (body.user_id === caller.id && body.disabled) throw new HttpError(400, "You can't disable yourself");

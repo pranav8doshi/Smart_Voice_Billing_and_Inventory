@@ -237,7 +237,7 @@ export function plansToOps(plans: Plan[]) {
     withNorm(Object.fromEntries(changes.map((c) => [c.field, c.to])) as Partial<ItemRecord>);
   return plans.map((p) =>
     p.op === "create" ? { op: "create", fields: withNorm(p.fields), qty: p.qty }
-      : p.op === "update" ? { op: "update", id: p.id, fields: fieldsOf(p.changes), ...(p.qty ? { set_qty: p.qty.to } : {}) }
+      : p.op === "update" ? { op: "update", id: p.id, fields: fieldsOf(p.changes), ...(p.qty ? { set_qty: p.qty.to, expected_qty: p.qty.from } : {}) }
         : { op: "add", id: p.id, add_qty: p.addQty, fields: fieldsOf(p.changes) });
 }
 

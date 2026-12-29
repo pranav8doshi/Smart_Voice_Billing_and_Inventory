@@ -14,21 +14,22 @@ import { formatDate, rupees } from "@/lib/format";
 
 type BillRow = {
   id: number; total: number; payment_mode: string; customer_name: string | null; created_at: string;
-  bill_no?: number | null; bill_date?: string | null; balance_after?: number | null;
+  bill_no?: number | null; bill_date?: string | null; customers: { balance: number } | null;
 };
 
 const PAGE_SIZE = 100;
 
 async function fetchBills(term: string, signal: AbortSignal, page: number): Promise<BillRow[]> {
   let query = supabaseBrowser().from("bills")
-    .select("id, total, payment_mode, customer_name, created_at, bill_no, bill_date, balance_after")
+    .select("id, total, payment_mode, customer_name, created_at, bill_no, bill_date, customers(balance)")
     .order("created_at", { ascending: false }).order("id", { ascending: false })
     .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   if (/^\d+$/.test(term)) query = query.or(`bill_no.eq.${term},customer_phone.ilike.%${term}%`);
   else if (term) query = query.ilike("customer_name", `%${term.replace(/[%_,()]/g, "")}%`);
   const result = await query.abortSignal(signal);
   if (result.error) throw result.error;
-  return result.data ?? [];
+  return (result.data ?? []).map(b => ({ ...b,
+    customers: Array.isArray(b.customers) ? b.customers[0] ?? null : b.customers }));
 }
 
 export default function BillsPage() {
@@ -190,14 +191,14 @@ export default function BillsPage() {
               <div className={grid + " hidden bg-slate-100 py-2 text-xs font-semibold text-slate-600 lg:grid"}>
                 {selecting && <span />}
                 <div className={columns}><span>Bill No</span><span>Date</span><span>Customer</span><span>Type</span>
-                  <span className="text-right">Amount</span><span className="text-right">Balance due</span></div>
+                  <span className="text-right">Amount</span><span className="text-right">Account now</span></div>
                 {!selecting && <span className="w-20 text-center">Actions</span>}
               </div>
               <ul className="divide-y divide-slate-100">
                 {bills.map(b => {
                   const number = b.bill_no ?? b.id;
                   const checked = ids.includes(b.id);
-                  const due = Number(b.balance_after ?? 0);
+                  const due = Number(b.customers?.balance ?? 0);
                   const details = (
                       <span className={columns + " grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-1 py-2 text-sm"}>
                         <span className="col-start-1 row-start-1 truncate font-semibold lg:col-auto lg:row-auto">#{number}
@@ -208,7 +209,8 @@ export default function BillsPage() {
                         <span className="hidden text-xs uppercase lg:block">{b.payment_mode}</span>
                         <span className="text-right font-semibold">{rupees(b.total)}</span>
                         <span className={`text-right text-xs lg:text-sm ${due > 0 ? "text-amber-700" : "text-slate-400"}`}>
-                          {due > 0 ? <><span className="lg:hidden">Due </span>{rupees(due)}</> : "—"}
+                          {!b.customers ? "—" : due === 0 ? "Settled" :
+                            <>{due > 0 ? "Due " : "Advance "}{rupees(Math.abs(due))}</>}
                         </span>
                       </span>
                   );

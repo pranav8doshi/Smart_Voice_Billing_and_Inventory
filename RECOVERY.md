@@ -11,12 +11,12 @@ You need the project folder with a filled-in `.env` (it holds `SUPABASE_SECRET_K
 # Make an existing account an owner (also unblocks it if it was disabled)
 npm run recover:owner -- owner@example.com
 
-# Replace ExampleOnly! with a unique password of 9+ characters including an uppercase letter and a special character.
+# Enter a unique 15+ character passphrase with uppercase and a symbol at the hidden prompts.
 # Same, and set a new password (for a forgotten password)
-npm run recover:owner -- owner@example.com --password=ExampleOnly!
+npm run recover:owner -- owner@example.com --password
 
 # The email has no account yet → creates it as owner
-npm run recover:owner -- newowner@example.com --password=ExampleOnly!
+npm run recover:owner -- newowner@example.com --password
 ```
 Then log in to the app with that email.
 

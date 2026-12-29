@@ -15,6 +15,7 @@ const STRANGER = "00000000-0000-0000-0000-000000000003";
 const SUPABASE_STUBS = `
 create role anon; create role authenticated; create role service_role;
 create schema auth;
+create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz);
 create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', raw_app_meta_data jsonb default '{}', created_at timestamptz default now());
 create function auth.uid() returns uuid language sql stable as
   $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
@@ -27,6 +28,7 @@ grant execute on function auth.uid() to anon, authenticated;
 let db: PGlite;
 
 async function as(user: string | null) {
+  await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({session_id:user})]);
   await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [user ?? ""]);
 }
 
@@ -40,6 +42,7 @@ beforeAll(async () => {
   await db.query(`insert into auth.users (id, email) values ($1, 'owner@shop.test')`, [OWNER]);
   await db.query(`insert into auth.users (id, email, raw_app_meta_data) values ($1, 'staff@shop.test', '{"shop_role":"staff"}')`, [STAFF]);
   await db.query(`insert into auth.users (id, email) values ($1, 'stranger@example.com')`, [STRANGER]);
+  await db.exec("insert into auth.sessions(id,user_id) select id,id from auth.users");
   await db.exec(`
     insert into public.items (id, brand, brand_norm, vehicle_models, description, description_norm, category, mrp, cost_price, qty, min_qty)
     values (18, 'Hero', 'hero', '{ALL}', 'Front And Rear Wheel Bearing', 'front and rear wheel bearing', 'bearing', 105, 84, 0, 2),
@@ -414,13 +417,13 @@ describe("supplier bills (0008)", () => {
     expect(codes.rows).toHaveLength(1);
   });
 
-  it("the same supplier invoice twice is refused unless confirmed", async () => {
+  it("refuses duplicate invoices even with the old duplicate override", async () => {
     await db.exec("reset role");
     await as(OWNER);
     await expect(db.query(`select public.record_purchase($1::jsonb)`, [bill({ supplier_name: "shree auto distributors", invoice_no: "inv-101" })]))
       .rejects.toThrow(/DUPLICATE/);
-    const ok = await db.query(`select public.record_purchase($1::jsonb)`, [bill({ allow_duplicate: true, update_cost: false })]);
-    expect(ok.rows).toHaveLength(1);
+    await expect(db.query(`select public.record_purchase($1::jsonb)`, [bill({ allow_duplicate: true, update_cost: false })]))
+      .rejects.toThrow(/DUPLICATE/);
   });
 });
 
@@ -916,6 +919,36 @@ it("edits the original sale and removes the customer without reversing stock or 
     await db.exec("reset role");
     expect((await db.query("select amount::float from private.account_payments where deleted_customer_id=$1",[customer])).rows)
       .toEqual([{amount:10}]);
+  } finally { await db.exec("rollback; reset role"); }
+});
+
+it("protects checkout retries, stock counts and dashboard totals with the signed-in role", async () => {
+  await db.exec("reset role; begin");
+  try {
+    await as(OWNER);
+    await db.exec("update items set qty=20 where id=18; set local role authenticated");
+    const payload = {request_id: OWNER, payment_mode:"cash", lines:[{item_id:18,qty:2}]};
+    const submit = (p = payload) => db.query("select submit_bill($1::jsonb) id",[JSON.stringify(p)]);
+    const first = await submit();
+    expect((await submit()).rows).toEqual(first.rows);
+    expect((await db.query("select qty from items where id=18")).rows).toEqual([{qty:18}]);
+    const reject = async (run: () => Promise<unknown>, message: RegExp) => {
+      await db.exec("savepoint before_attempt");
+      await expect(run()).rejects.toThrow(message);
+      await db.exec("rollback to before_attempt");
+    };
+    await reject(() => submit({...payload, lines:[{item_id:18,qty:3}]}),/already saved/);
+    await reject(() => db.query(`select bulk_update_stock('[{"item_id":18,"set_qty":0,"expected_qty":20}]')`),/Stock changed/);
+    await reject(() => db.query(`select apply_item_changes('[{"op":"update","fields":{},"id":18,"set_qty":0,"expected_qty":20}]')`),/Stock changed/);
+    const dashboard = () => db.query("select dashboard()->'top_movers' sales");
+    const before = await dashboard();
+    await db.exec("reset role; insert into stock_movements(item_id,delta,reason,ref_id) values(18,-500,'sale','missing'); set local role authenticated");
+    expect((await dashboard()).rows).toEqual(before.rows);
+    expect((await db.query("select count(*)::int n from pg_proc where pronamespace='public'::regnamespace and prosecdef and has_function_privilege('authenticated',oid,'execute')")).rows).toEqual([{n:0}]);
+    await db.exec("reset role; update profiles set disabled=true where role='staff'; set local role authenticated");
+    await as(STAFF);
+    expect((await db.query("select is_member() member,is_owner() owner,(select count(*)::int from bills) bills")).rows)
+      .toEqual([{member:false,owner:false,bills:0}]);
   } finally { await db.exec("rollback; reset role"); }
 });
 

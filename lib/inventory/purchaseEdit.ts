@@ -27,7 +27,7 @@ export function correctedRow(line: PurchaseLine, original: Purchase) {
   const source = !old || old.source === "manual" ? "manual"
     : sameLabel && old.item_id === line.item_id && old.qty === line.qty && old.rate === line.rate &&
       old.mrp === line.mrp && old.discount_pct === line.discount_pct ? old.source : "ai_edited";
-  const row = purchaseRow({ ...line, match: "none" }, source);
+  const row = purchaseRow({ ...line, match: "none" }, source, true);
   if (sameLabel) {
     row.code_key = old.code_key ?? "";
     row.supplier_code = old.supplier_code ?? "";

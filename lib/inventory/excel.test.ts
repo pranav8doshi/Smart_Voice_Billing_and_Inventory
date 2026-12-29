@@ -49,7 +49,7 @@ describe("planStockFileUpdate", () => {
     ]);
     expect(errors[0].message).toMatch(/ID 999 doesn't exist/);
     const ops = plansToOps(plans);
-    expect(ops[0]).toEqual({ op: "update", id: 18, fields: { mrp: 110 }, set_qty: 7 });
+    expect(ops[0]).toEqual({ op: "update", id: 18, fields: { mrp: 110 }, set_qty: 7, expected_qty: 3 });
     expect(ops[1]).toMatchObject({ op: "create", qty: 12, fields: { brand_norm: "ngk", description_norm: "spark plug" } });
   });
 });

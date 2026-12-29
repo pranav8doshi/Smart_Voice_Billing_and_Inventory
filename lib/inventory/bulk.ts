@@ -6,7 +6,7 @@ export type BulkRow = {
   mrp: number; qty: number; min_qty: number;
 };
 export type BulkEdit = { count?: string; add?: string; min?: string; price?: string };
-export type BulkChange = { item_id: number; set_qty?: number; add_qty?: number; min_qty?: number; mrp?: number };
+export type BulkChange = { item_id: number; set_qty?: number; expected_qty?: number; add_qty?: number; min_qty?: number; mrp?: number };
 
 /** Turn the edit map into RPC changes, skipping no-ops and collecting validation errors. */
 export function buildChanges(edits: Map<number, BulkEdit>, byId: Map<number, BulkRow>) {
@@ -28,7 +28,7 @@ export function buildChanges(edits: Map<number, BulkEdit>, byId: Map<number, Bul
       continue;
     }
     const c: BulkChange = { item_id: id };
-    if (e.count != null && Number(e.count) !== r.qty) c.set_qty = Number(e.count);
+    if (e.count != null && Number(e.count) !== r.qty) { c.set_qty = Number(e.count); c.expected_qty = r.qty; }
     if (e.add != null && Number(e.add) > 0) c.add_qty = Number(e.add);
     if (e.min != null && Number(e.min) !== r.min_qty) c.min_qty = Number(e.min);
     if (e.price != null && e.price !== "") {

@@ -35,7 +35,15 @@ it("reads three separate photos, preserving upload order, repeated parts and a s
     invoice_date: "2026-12-16", bill_total: 400, page_counts: [1, 2, 1] });
   expect(result.lines.map(l => l.description)).toEqual(["Chain", "Tensioner", "Chain", "Chain"]);
   expect(result.lines[1].part_number).toBe("14561-K0N-D01");
+  expect(resolvePurchaseLines(result.lines, [], [])[2]).toMatchObject({checked:false, review_reason: expect.stringContaining("repeat")});
   expect(resolvePurchaseLines(result.lines, [], []).map(l => l.key)).toEqual(["l0", "l1", "l2", "l3"]);
+});
+
+it("blocks duplicate photos and inconsistent invoices before review", async () => {
+  await expect(scanSupplierBill([photos[0],photos[0]], [], "")).rejects.toThrow(/twice/);
+  expect(create).not.toHaveBeenCalled();
+  create.mockResolvedValueOnce(page({invoice_no:"A-1"})).mockResolvedValueOnce(page({invoice_no:"B-1"}));
+  await expect(scanSupplierBill(photos.slice(0,2), [], "")).rejects.toThrow(/different invoice/);
 });
 
 it("retries only the missing photo and never substitutes the first subtotal", async () => {

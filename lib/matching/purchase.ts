@@ -110,7 +110,14 @@ export function resolvePurchaseLines(
     const discount_pct = s.discount_pct ?? null;
     const cost = !s.rate_from_amount && mrp != null && discount_pct != null ? buyingPrice(String(mrp), String(discount_pct)) : "";
     const rate = cost ? Number(cost) : s.rate > 0 ? s.rate : s.amount > 0 && qty > 0 ? Math.round((s.amount / qty) * 100) / 100 : null;
-    const review_reason = s.review_reason?.trim() || (qty !== s.qty ? "Check the quantity on the original bill." : "");
+    const candidate = item_id ? byId.get(item_id) : null;
+    const conflict = candidate?.part_number && s.part_number && normPartNo(candidate.part_number) !== normPartNo(s.part_number);
+    const review_reason = [s.review_reason?.trim(), qty !== s.qty && "Check the quantity on the original bill.",
+      conflict && "Printed and catalog part numbers differ. Check the part before adding stock.",
+      match === "ai" && "Confirm the suggested match or create a separate part.",
+      pnHits.length > 1 && "Several items share this part number.",
+      candidate && s.brand && name(candidate.brand) !== name(s.brand) && "Check the company against the catalog.",
+    ].filter(Boolean).join(" ");
     return {
       key: `l${i}`,
       part_number: s.part_number, description: s.description, brand: s.brand, mrp, discount_pct,
@@ -151,14 +158,16 @@ export function purchaseSummary(lines: PurchaseLine[]) {
 }
 
 /** Rebuild supplier codes from the owner's corrections. Manual lines never rename an item. */
-export function purchaseRow(line: PurchaseLine, source: "ai_correct" | "ai_edited" | "manual") {
+export function purchaseRow(line: PurchaseLine, source: "ai_correct" | "ai_edited" | "manual", revision = false) {
   const manual = line.match === "manual";
   return {
     item_id: line.item_id, qty: line.qty, rate: line.rate, source,
     supplier_code: manual ? "" : line.part_number.trim() || line.description.trim(),
     code_key: manual || !(line.part_number.trim() || line.description.trim()) ? "" : codeKeyFor(line),
     ...(!manual && {
-      description: line.description.trim(), description_norm: normalizeText(line.description), part_number: line.part_number.trim(),
+      // The purchase RPC also writes this description into the stock catalog on import.
+      ...((revision || line.item_id === null) && { description: line.description.trim(), description_norm: normalizeText(line.description) }),
+      part_number: line.part_number.trim(),
       brand: line.brand, mrp: line.mrp, discount_pct: line.discount_pct,
     }),
   };

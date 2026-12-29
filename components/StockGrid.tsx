@@ -1,4 +1,5 @@
 "use client";
+import { partNumberIssues } from "@/lib/inventory/partNumbers";
 import { allItems } from "@/lib/inventory/pages";
 // Laptop: the whole stock database as a spreadsheet, edited in place like Excel.
 // Nothing is written to the database while editing: changed cells turn yellow, and Save (or Ctrl+S) applies
@@ -13,7 +14,7 @@ import { Icon } from "./Icon";
 
 type Cell = string | number | null;
 type GridRow = { key: string; id: number | null; base: Cell[] }; // base = saved values (as in the stock file)
-type Filter = "all" | "low" | "out" | "changed";
+type Filter = "missing" | "repeated" | "all" | "low" | "out" | "changed";
 /** One undoable step: a cell's text changed, or a new row was added. */
 type Step =
   | { kind: "cell"; rowKey: string; col: number; before: string; after: string }
@@ -230,11 +231,13 @@ export function StockGrid({ editable }: { editable: boolean }) {
     else if (k === "s") { e.preventDefault(); save(); }
   }
 
+  const issues = useMemo(() => partNumberIssues(items ?? []), [items]);
   const terms = normalizeText(q).split(" ").filter(Boolean);
   const visible = useMemo(() => rows.filter((r) => {
     if (r.id === null) return true;
     const qty = Number(toText(r.base[IDX.qty])) || 0;
     const min = Number(toText(r.base[IDX.min_qty])) || 0;
+    if ((filter === "missing" || filter === "repeated") && !issues[filter].has(r.id)) return false;
     if (filter === "out" && qty > 0) return false;
     if (filter === "low" && !(qty > 0 && qty < min)) return false;
     if (filter === "changed" && focusedRow !== r.key && !rowChanged(r)) return false;
@@ -242,7 +245,7 @@ export function StockGrid({ editable }: { editable: boolean }) {
     const hay = `${r.id ?? ""} ${normalizeText(ALL_COLS.map((c) => toText(r.base[c.index])).join(" "))}`;
     return terms.every((t) => hay.includes(t));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- terms derives from q
-  }), [rows, filter, q, rowChanged, focusedRow]);
+  }), [rows, filter, q, rowChanged, focusedRow, issues]);
   const shown = visible.slice(0, limit);
 
   /** Excel-style movement: Enter/↓ down, ↑ up, Tab right, Shift+Tab left, Esc cancel typing in the cell. */
@@ -275,7 +278,7 @@ export function StockGrid({ editable }: { editable: boolean }) {
       <div className="flex flex-wrap items-center gap-2">
         <input className="h-9 w-72 rounded-lg border border-slate-300 px-3 text-sm shadow-sm outline-none focus:border-emerald-600" placeholder="Search any column or ID…"
           value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} />
-        {([["all", `All (${rows.filter((r) => r.id !== null).length})`], ["low", "Low"], ["out", "Out"], ...(editable ? [["changed", `Changed (${unsaved})`]] : [])] as [Filter, string][]).map(([f, label]) => (
+        {([["all", `All (${rows.filter((r) => r.id !== null).length})`], ["low", "Low"], ["out", "Out"], ...(editable ? [["missing", `No part no. (${issues.missing.size})`], ["repeated", `Shared no. (${issues.repeated.size})`], ["changed", `Changed (${unsaved})`]] : [])] as [Filter, string][]).map(([f, label]) => (
           <button key={f} className={tab(filter === f)} onClick={() => { setFilter(f); setLimit(PAGE); }}>{label}</button>
         ))}
         <span className="flex-1" />

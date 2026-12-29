@@ -1,4 +1,5 @@
 "use client";
+import { partNumberIssues } from "@/lib/inventory/partNumbers";
 import { useStockRows } from "@/lib/inventory/useStockRows";
 import { Icon } from "@/components/Icon";
 import Link from "next/link";
@@ -11,7 +12,7 @@ import { supabaseBrowser } from "@/lib/supabase/browser";
 import { itemLabel, rupees } from "@/lib/format";
 import { normalizeText } from "@/lib/text/normalize";
 
-type Filter = "all" | "low" | "out" | "retired";
+type Filter = "missing" | "repeated" | "all" | "low" | "out" | "retired";
 type Row = {
   id: number; brand: string; description: string; vehicle_models: string[]; part_number: string | null;
   mrp: number; qty: number; min_qty: number; search_text: string; active: boolean;
@@ -53,8 +54,10 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
   const { rows, failed } = useStockRows(reload, true);
 
   const active = (rows ?? []).filter((r) => r.active);
+  const issues = partNumberIssues(active);
   const terms = normalizeText(q).split(" ").filter(Boolean);
   const visible = (filter === "retired" ? (rows ?? []).filter((r) => !r.active) : active).filter((r) => {
+    if ((filter === "missing" || filter === "repeated") && !issues[filter].has(r.id)) return false;
     if (filter === "out" && r.qty > 0) return false;
     if (filter === "low" && !(r.qty > 0 && r.qty < r.min_qty)) return false;
     return terms.every((t) => r.search_text.includes(t));
@@ -66,6 +69,7 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
   };
   const tabs: [Filter, string][] = [
     ["all", `All (${active.length})`], ["low", `Low (${counts.low})`], ["out", `Out (${counts.out})`],
+    ...(isOwner ? [["missing", `No part no. (${issues.missing.size})`], ["repeated", `Shared no. (${issues.repeated.size})`]] as [Filter,string][] : []),
     ...(isOwner ? [["retired", `Retired (${counts.retired})`] as [Filter, string]] : []),
   ];
   const done = () => {
@@ -88,7 +92,7 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
           </div>
         )}
         <input className="input" placeholder="Search company, part, model…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className={`grid gap-2 ${isOwner ? "grid-cols-4" : "grid-cols-3"}`}>
+        <div className="grid grid-cols-3 gap-2">
           {tabs.map(([f, label]) => (
             <button key={f} onClick={() => setFilter(f)}
               className={`min-h-11 rounded-xl border text-xs font-semibold ${filter === f ? "border-emerald-700 bg-emerald-700 text-white" : "border-slate-300 bg-white"}`}>
@@ -195,8 +199,10 @@ function StockForm({ item, onClose, onSaved }: { item: Row; onClose: () => void;
     const delta = mode === "purchase" ? n : n - item.qty; // adjust = set to counted qty
     if (delta === 0) return onClose();
     setBusy(true);
-    const { error } = await supabaseBrowser().rpc("change_stock", {
-      p_item_id: item.id, p_delta: delta, p_reason: mode, p_note: note || null,
+    const { error } = await supabaseBrowser().rpc("bulk_update_stock", {
+      p_changes: [mode === "purchase" ? { item_id: item.id, add_qty: n }
+        : { item_id: item.id, set_qty: n, expected_qty: item.qty }],
+      p_note: note || null,
     });
     setBusy(false);
     if (error) return setErr(error.message);

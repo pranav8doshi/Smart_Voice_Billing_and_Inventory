@@ -21,6 +21,13 @@ describe("normPartNo / codeKeyFor", () => {
 });
 
 describe("resolvePurchaseLines", () => {
+  it("requires review for a conflicting supplier mapping and preserves the catalog name", () => {
+    const [row] = resolvePurchaseLines([line({ part_number: "X1", description: "Different product" })],
+      catalog, [{ code_key: "pn:x1", item_id: 22, confirmations: 4 }]);
+    expect(row.checked).toBe(false);
+    expect(row.review_reason).toContain("differ");
+    expect(purchaseRow(row, "ai_correct")).not.toHaveProperty("description");
+  });
   it("keeps changed or unclear photo rows unchecked even after exact catalog matches", () => {
     const rows = resolvePurchaseLines([
       line({ description: "Petrol Pipe", qty: 6, review_reason: "Printed 6 overwritten with 5" }),

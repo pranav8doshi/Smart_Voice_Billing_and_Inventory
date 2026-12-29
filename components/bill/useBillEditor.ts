@@ -1,6 +1,6 @@
 "use client";
 // All billing state + logic, shared by the phone view and the laptop (desktop) view.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MOBILE_HINT, mobileNumber, needsMobile, validAmount } from "@/lib/validation";
 import { validateBillLines } from "@/lib/billing";
@@ -114,6 +114,7 @@ export function patchPrice(text: string): Partial<EditorLine> {
 
 export function useBillEditor(sessionId?: string) {
   const router = useRouter();
+  const requestId = useRef<string | null>(null);
   const isOwner = useAuth().profile.role === "owner"; // only the owner may change prices (DB enforces too)
   const [session, setSession] = useState<SessionRow | null>(null);
   const [lines, setLines] = useState<EditorLine[]>([]);
@@ -152,6 +153,7 @@ export function useBillEditor(sessionId?: string) {
    * the old customer, items, bill number and date would still be there when the page is shown again.
    */
   function resetForm() {
+    requestId.current = null;
     setLines([]);
     setPayment("cash");
     setReceivedOverride(null);
@@ -428,7 +430,9 @@ export function useBillEditor(sessionId?: string) {
       return setError(MOBILE_HINT + " Only anonymous cash or UPI bills can omit it.");
     }
     setBusy(true);
+    requestId.current ??= crypto.randomUUID();
     const payload = {
+      request_id: requestId.current,
       session_id: sessionId ?? null,
       payment_mode: payment,
       received: Number(received),

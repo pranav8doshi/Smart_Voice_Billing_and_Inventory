@@ -94,7 +94,7 @@ Run the local matching tests with `npm test -- lib/matching`. They use fixtures 
 
 Apply `supabase/migrations/20261215162116_validate_customer_details.sql` after the search migration. This checks new bills, customer writes and catalog prices without modifying historical records. Update older profiles with a valid mobile in Customers before billing them. Customer profiles and credit bills need a 10-digit mobile. Cash and UPI sales can remain anonymous when all customer fields are empty.
 
-New or reset passwords in Manage Team and the recovery script need at least nine characters, including one uppercase letter and one special character, within 72 UTF-8 bytes. Existing logins still work. Configure the Supabase Auth project password policy separately for credentials changed outside this app.
+New or reset passwords in Manage Team and the recovery script need at least fifteen characters, including one uppercase letter and one special character, within 72 UTF-8 bytes. New passwords are checked against Pwned Passwords using a five-character hash prefix. Existing logins still work. Configure the Supabase Auth project password policy separately for credentials changed outside this app.
 
 ### Search performance
 

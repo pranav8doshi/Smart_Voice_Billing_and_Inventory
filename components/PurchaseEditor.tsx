@@ -39,6 +39,7 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
   const [showOriginal, setShowOriginal] = useState(true);
   const [page, setPage] = useState(0);
   const [summaryConfirmed, setSummaryConfirmed] = useState(false);
+  const [differenceConfirmed, setDifferenceConfirmed] = useState(false);
   const summaryPage = scan?.page_counts?.includes(0) ? scan.page_counts.length : null;
   const [zoom, setZoom] = useState(1);
   const confirmDialog = useRef<HTMLDialogElement>(null);
@@ -122,11 +123,12 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
     const bad = saving.find(l => !/^\d+$/.test(l.qtyText ?? String(l.qty)) || l.qty <= 0 || l.qty > 2_147_483_647);
     if (bad) return setErr("Every quantity must be a whole number above 0.");
     setDuplicate(false);
+    setDifferenceConfirmed(false);
     confirmDialog.current?.showModal();
   }
 
   async function save() {
-    if (busy) return;
+    if (busy || (mismatch && !differenceConfirmed)) return;
     setBusy(true);
     const payload = {
       supplier_name: supplier.trim(),
@@ -139,7 +141,6 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
         model_used: scan?.model_used ?? null,
       }),
       update_cost: updateCost,
-      allow_duplicate: duplicate,
       lines: saving.map(l => existing ? correctedRow(l, existing) :
         purchaseRow(l, l.match === "manual" ? "manual" : l.edited ? "ai_edited" : "ai_correct")),
     };
@@ -258,15 +259,18 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
         {skipped > 0 && <p className="text-sm text-amber-800">{skipped} unselected {skipped === 1 ? "line" : "lines"} will be {existing ? "excluded from this bill" : "skipped"}.</p>}
         {changes && <PurchaseChanges changes={changes} items={items} />}
         {existing && <p className="text-sm text-slate-600">Newer prices are protected. Name and number edits only affect this bill.</p>}
-        {mismatch && <p className="text-sm text-amber-800">The entered bill total is {rupees(billTotalNum)}.</p>}
+        {mismatch && !duplicate && <label className="block text-sm text-amber-800">
+          <input type="checkbox" checked={differenceConfirmed} onChange={e => setDifferenceConfirmed(e.target.checked)} />{" "}
+          I checked all pages and charges. The bill total of {rupees(billTotalNum)} differs from the selected items by {rupees(Math.abs(billTotalNum - linesTotal))}.
+        </label>}
         {initial && saving.some(l => !l.item_id) && <p className="text-sm">Missing parts will be created in the catalog.</p>}
         {scan && quantities.size < saving.length && <p className="text-sm">The last selected line for each repeated part sets its current prices.</p>}
-        {duplicate && <p role="alert" className="text-sm text-red-800">This supplier and bill number were already saved. {existing ? "Check the other bill before continuing." : "Continuing adds the stock twice."}</p>}
+        {duplicate && <p role="alert" className="text-sm text-red-800">Already saved. Open Supplier Bills to edit the original or check the invoice number.</p>}
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary flex-1" disabled={busy} onClick={() => confirmDialog.current?.close()}>Back</button>
-          <button className={duplicate ? "btn-danger" : "btn-primary"} disabled={busy} onClick={save}>
-            {busy ? "Saving…" : existing ? duplicate ? "Save anyway" : "Save changes" : duplicate ? "Add again anyway" : "Confirm & add stock"}
-          </button>
+          {!duplicate && <button className="btn-primary" disabled={busy || (mismatch && !differenceConfirmed)} onClick={save}>
+            {busy ? "Saving…" : existing ? "Save changes" : "Confirm & add stock"}
+          </button>}
         </div>
       </dialog>
 

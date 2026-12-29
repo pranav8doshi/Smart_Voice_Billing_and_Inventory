@@ -141,6 +141,9 @@ export function PurchaseTable({ lines, items, quantities, update, choose, remove
                       })}
                     </div>
                     <div className="flex items-center gap-3 text-xs font-semibold">
+                      {!editing && l.match === "ai" && l.item_id && <button className="min-h-8 text-emerald-800"
+                        onClick={() => update(l.key, { item_id: null, match: "none", checked: false,
+                          alternatives: [l.item_id!, ...l.alternatives] })}>Separate part</button>}
                       <button className="min-h-8 text-emerald-800" onClick={() => choose(l.key)}>{l.item_id ? "Change part" : "Find part"}</button>
                       {!editing && <button className="min-h-8 text-red-700" onClick={() => remove(l.key)} aria-label={`Remove line ${row}`}>Remove</button>}
                     </div>

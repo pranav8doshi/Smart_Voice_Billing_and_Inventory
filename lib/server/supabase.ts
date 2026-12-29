@@ -31,6 +31,12 @@ export async function requireCaller(req: Request, opts: { owner?: boolean } = {}
   const db = supabaseAdmin();
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, "Invalid session");
+  const callerDb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!,
+    { accessToken: async () => token });
+  const membership = await callerDb.rpc("is_member");
+  if (membership.error) throw new HttpError(503, "Could not verify session");
+  if (membership.data !== true) throw new HttpError(403, "Session expired or login disabled");
   const { data: profile, error: lookupError } = await db
     .from("profiles")
     .select("role, name, disabled")

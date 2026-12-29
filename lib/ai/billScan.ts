@@ -101,8 +101,7 @@ Match each line to the CATALOG below (id|brand|bike models|description|part no):
 export class UnreadablePage extends Error {}
 
 /** Scan photos independently so a valid first page cannot hide missing pages. */
-export async function scanSupplierBill(files: { data: Uint8Array; mime: string }[], catalog: CatalogLine[], hints: string)
-{
+export async function scanSupplierBill(files: { data: Uint8Array; mime: string }[], catalog: CatalogLine[], hints: string) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY not set");
   const ai = new GoogleGenAI({ apiKey });
@@ -115,6 +114,9 @@ export async function scanSupplierBill(files: { data: Uint8Array; mime: string }
   );
 
   const context = [buildCatalogText(catalog), hints].filter(Boolean).join("\n\n");
+  if (new Set(parts.map(part => part.data)).size !== parts.length) {
+    throw new UnreadablePage("The same photo was selected twice. Remove the repeated photo and retry.");
+  }
   const pages = await Promise.all(parts.map(async (part, index) => {
     const task = part.type === "document" ? "Read all pages of this supplier PDF." :
       `Read photo ${index + 1} of ${parts.length}. Extract every item on this page even if the header is missing or numbering continues. Ignore brought-forward and carried-forward totals. Leave absent header fields empty.`;
@@ -136,8 +138,8 @@ export async function scanSupplierBill(files: { data: Uint8Array; mime: string }
         if (page.lines.length || (index > 0 && index === parts.length - 1 && page.summary_only && page.bill_total > 0)) {
           return page;
         }
-      } catch (error) {
-        console.error(`[purchases/scan] page ${index + 1}, attempt ${attempt} failed`, error);
+      } catch {
+        console.error(`[purchases/scan] page ${index + 1}, attempt ${attempt} failed`);
       }
     }
     throw new UnreadablePage(`Could not read items on page ${index + 1} of ${parts.length}. Check that page and retry, or enter the bill manually.`);
@@ -146,7 +148,24 @@ export async function scanSupplierBill(files: { data: Uint8Array; mime: string }
   const header = (key: "supplier_name" | "invoice_no" | "invoice_date") =>
     pages.find(p => p[key].trim())?.[key].trim() ?? "";
   const supplier_name = header("supplier_name");
-  const lines = pages.flatMap(p => p.lines.map(line => normalizeEstimateLine(line, p.estimate_layout, supplier_name)));
+  for (const key of ["supplier_name", "invoice_no", "invoice_date"] as const) {
+    const values = pages.map(p => p[key].toLowerCase().replace(/\s+/g, "")).filter(Boolean);
+    if (new Set(values).size > 1) {
+      throw new UnreadablePage(`The photos show different ${key.replace("_", " ")} values. Check the pages and retry.`);
+    }
+  }
+  const seen = new Map<string,number>();
+  const lines = pages.flatMap((p, i) => p.lines.map(raw => {
+    const layout = p.estimate_layout === "other" && !p.supplier_name.trim() ? pages[0].estimate_layout : p.estimate_layout;
+    const line = normalizeEstimateLine(raw, layout, supplier_name);
+    const key = JSON.stringify([(line.part_number || line.description).toLowerCase().replace(/\s+/g, ""),
+      line.qty, line.amount, line.mrp, line.rate]);
+    const earlier = seen.get(key);
+    if (earlier !== undefined && earlier !== i) {
+      line.review_reason = [line.review_reason, `Page ${i+1} may repeat a row from page ${earlier+1}.`].filter(Boolean).join(" ");
+    } else seen.set(key, i);
+    return line;
+  }));
   return {
     supplier_name, invoice_no: header("invoice_no"), invoice_date: header("invoice_date"),
     bill_total: pages[pages.length - 1].bill_total, lines, page_counts: pages.map(p => p.lines.length),
