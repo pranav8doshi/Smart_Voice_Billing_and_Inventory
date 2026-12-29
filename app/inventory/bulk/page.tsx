@@ -28,6 +28,7 @@ function BulkEditor() {
   const [edits, setEdits] = useState<Map<number, BulkEdit>>(new Map());
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [focusedRow, setFocusedRow] = useState<number | null>(null);
   const [limit, setLimit] = useState(PAGE);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,7 +81,8 @@ function BulkEditor() {
   const visible = (rows ?? []).filter((r) => {
     if (filter === "out" && r.qty > 0) return false;
     if (filter === "low" && !(r.qty > 0 && r.qty < r.min_qty)) return false;
-    if (filter === "edited" && !edits.has(r.id)) return false;
+    // Clearing the last digit before entering 0 must not unmount the input.
+    if (filter === "edited" && focusedRow !== r.id && !edits.has(r.id)) return false;
     return terms.every((t) => r.search_text.includes(t));
   });
 
@@ -130,7 +132,9 @@ function BulkEditor() {
               const step = (delta: number) => setEdit(r.id, { count: String(Math.max(0, current + delta)) });
               const after = e.count != null ? Number(e.count) : e.add != null ? r.qty + Number(e.add) : null;
               return (
-                <li key={r.id} className={`px-3 py-2 ${edits.has(r.id) ? "bg-amber-50" : ""}`}>
+                <li key={r.id} onFocus={() => setFocusedRow(r.id)}
+                  onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocusedRow(null); }}
+                  className={`px-3 py-2 ${edits.has(r.id) ? "bg-amber-50" : ""}`}>
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="min-w-0 flex-1 max-sm:basis-full">
                       <p className="truncate text-sm font-medium">{itemLabel(r)}</p>

@@ -868,6 +868,57 @@ it("deletes only complete owner selections, reverses stock and net dues once and
   }
 });
 
+it("edits the original sale and removes the customer without reversing stock or losing receipts", async () => {
+  await db.exec("reset role; begin");
+  try {
+    await as(OWNER);
+    await db.exec("update items set qty=20 where id in (18,22); set local role authenticated");
+    const { id } = (await db.query<{id:number}>("select submit_bill($1::jsonb) id", [JSON.stringify({
+      customer_name:"Edit Buyer",customer_phone:"9876500234",payment_mode:"cash",received:30,
+      lines:[{item_id:18,qty:2,unit_price:50}],
+    })])).rows[0];
+    const sale = async () => (await db.query<{customer_id:number | null}>(
+      "select total::float,received::float,customer_id,revision from bills where id=$1",[id])).rows[0];
+    const customer = Number((await sale()).customer_id);
+    const line = (await db.query<{id:number}>("select id from bill_items where bill_id=$1",[id])).rows[0].id;
+    await db.query("select accounts('customer','pay',$1::bigint[],$2::jsonb)",[[customer],
+      JSON.stringify({request:STRANGER,expected:70,amount:10,method:"Cash"})]);
+    const stock = async () => (await db.query("select qty from items where id in (18,22) order by id")).rows;
+    const edit = (revision:number, lines:unknown[]) =>
+      db.query("select edit_bill($1,$2,$3::jsonb,30)",[id,revision,JSON.stringify(lines)]);
+    const remove = () => db.query("select remove_customers($1::bigint[])",[[customer]]);
+    const reject = async (run: () => Promise<unknown>, pattern:RegExp) => {
+      await db.exec("savepoint attempt");
+      await expect(run()).rejects.toThrow(pattern);
+      await db.exec("rollback to attempt");
+    };
+    const original = {id:line,item_id:18,qty:1,price:999};
+    const extra = {item_id:22,qty:2,price:15};
+    await as(STAFF);
+    await reject(remove,/Owner only/);
+    await reject(() => edit(0,[original]),/Owner only/);
+    await as(OWNER);
+    await reject(() => edit(0,[]),/Keep at least/);
+    await reject(() => edit(0,[original,original]),/Invalid/);
+    await reject(() => edit(0,[original,{...extra,qty:21}]),/Insufficient/);
+    expect(await stock()).toEqual([{qty:18},{qty:20}]);
+    await edit(0,[original,extra]);
+    await reject(() => edit(0,[original]),/Bill changed/);
+    expect(await stock()).toEqual([{qty:19},{qty:18}]);
+    expect(await sale()).toMatchObject({total:80,received:30,revision:1});
+    expect((await db.query("select balance::float from customers where id=$1",[customer])).rows).toEqual([{balance:40}]);
+    await edit(1,[{...original,qty:3}]);
+    expect(await stock()).toEqual([{qty:17},{qty:20}]);
+    await remove();
+    expect((await db.query("select id from customers where id=$1",[customer])).rows).toEqual([]);
+    expect(await sale()).toMatchObject({total:150,received:30,customer_id:null});
+    expect(await stock()).toEqual([{qty:17},{qty:20}]);
+    await db.exec("reset role");
+    expect((await db.query("select amount::float from private.account_payments where deleted_customer_id=$1",[customer])).rows)
+      .toEqual([{amount:10}]);
+  } finally { await db.exec("rollback; reset role"); }
+});
+
 describe("account ledgers", () => {
   async function rpc(kind: string, action: string, ids: number[] = [], data = {}) {
     const r = await db.query<{ result: { id: number; balance_after: number } }>(

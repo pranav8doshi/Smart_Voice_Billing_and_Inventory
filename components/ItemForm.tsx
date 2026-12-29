@@ -148,7 +148,8 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
 
   const text = (k: keyof FullItem, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className="block text-sm">{label}
-      <input className="input mt-1" value={form[k] as string} onChange={(e) => set(k, e.target.value)} {...props} />
+      <input className="input mt-1" type="text" autoComplete={props.inputMode ? "off" : undefined}
+        value={form[k] as string} onChange={(e) => set(k, e.target.value)} {...props} />
     </label>
   );
   const money = (k: keyof FullItem, label: string) =>

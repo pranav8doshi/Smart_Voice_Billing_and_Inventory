@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useSearch } from "@/lib/useSearch";
 import { useAuth } from "@/components/AuthProvider";
+import { supabaseBrowser } from "@/lib/supabase/browser";
 import { Icon } from "@/components/Icon";
 import { accounts, balanceText, directoryRows, type Account, type Kind, type Ledger, type Receipt } from "@/lib/accounts";
 import { directoryDocument, receiptDocument, type AccountDocument } from "@/lib/accountDocuments";
@@ -88,11 +89,16 @@ export function AccountDirectory({ kind }: { kind: Kind }) {
   function update(action: "delete" | "archive" | "restore" | "merge", targets: number[]) {
     const label = action === "merge" ? "Merge" : action === "archive" ? "Archive" : action === "restore" ? "Restore" : "Delete";
     const text = action === "merge" ? " Combine all account records under the selected contact. This cannot be undone."
-      : action === "delete" ? " This cannot be undone. Archive accounts with history instead." : "";
+      : action === "delete" && !supplier
+        ? " This permanently removes the selected accounts and any outstanding dues or advances. Past bills and payment records remain. Stock will not change."
+        : action === "delete" ? " This cannot be undone. Archive accounts with history instead." : "";
     if (!window.confirm(label + " " + targets.length + " " + kind + (targets.length === 1 ? "" : "s") + "?" + text)) return;
     setMerge(undefined);
     void perform(async () => {
-      await accounts(kind, action, targets);
+      if (!supplier && action === "delete") {
+        const { error } = await supabaseBrowser().rpc("remove_customers", { ids: targets });
+        if (error) throw new Error(error.message);
+      } else await accounts(kind, action, targets);
       refresh(label + " completed.");
     });
   }
@@ -211,7 +217,8 @@ export function AccountDirectory({ kind }: { kind: Kind }) {
             <a href={"https://wa.me/91" + phone} target="_blank" rel="noopener noreferrer">WhatsApp</a>
           </> : <button onClick={() => setPanel({type:"edit",account:menu})}>Add mobile for calls and WhatsApp</button>}
           {owner && <button onClick={() => update(menu.archived ? "restore" : "archive",[menu.id])}>{menu.archived ? "Restore" : "Archive"}</button>}
-          {owner && !menu.transactions && !menu.balance && <button className="text-red-700" onClick={() => update("delete",[menu.id])}>Delete</button>}
+          {owner && (!supplier || (!menu.transactions && !menu.balance)) &&
+            <button className="text-red-700" onClick={() => update("delete",[menu.id])}>{supplier ? "Delete" : "Delete customer"}</button>}
         </div>
       </Dialog>}
       {merge !== undefined && <Dialog title="Merge duplicate accounts" close={() => setMerge(undefined)}>

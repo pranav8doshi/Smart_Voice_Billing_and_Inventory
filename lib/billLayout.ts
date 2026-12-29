@@ -2,11 +2,13 @@ import { balanceLabel, paymentSummary } from "./payments";
 import { SHOP_ADDRESS, SHOP_NAME, SHOP_PHONE, SHOP_TAGLINE } from "./config";
 
 type Line = {
+  item_id?: number;
   id: number; description: string; qty: number; unit_price: number; line_total: number;
   part_number?: string | null; mrp?: number | null;
   items: { part_number: string | null; mrp: number | null; vehicle_models: string[] | null } | null;
 };
 export type Bill = {
+  revision?: number; customer_id?: number | null;
   id: number; total: number; payment_mode: string; created_at: string;
   bill_no?: number | null; bill_date?: string | null;
   customer_name: string | null; customer_phone: string | null; customer_address?: string | null;

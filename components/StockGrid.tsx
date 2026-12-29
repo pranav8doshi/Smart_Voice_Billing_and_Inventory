@@ -43,6 +43,7 @@ export function StockGrid({ editable }: { editable: boolean }) {
   const [reload, setReload] = useState(0);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [focusedRow, setFocusedRow] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -236,12 +237,12 @@ export function StockGrid({ editable }: { editable: boolean }) {
     const min = Number(toText(r.base[IDX.min_qty])) || 0;
     if (filter === "out" && qty > 0) return false;
     if (filter === "low" && !(qty > 0 && qty < min)) return false;
-    if (filter === "changed" && !rowChanged(r)) return false;
+    if (filter === "changed" && focusedRow !== r.key && !rowChanged(r)) return false;
     if (terms.length === 0) return true;
     const hay = `${r.id ?? ""} ${normalizeText(ALL_COLS.map((c) => toText(r.base[c.index])).join(" "))}`;
     return terms.every((t) => hay.includes(t));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- terms derives from q
-  }), [rows, filter, q, rowChanged]);
+  }), [rows, filter, q, rowChanged, focusedRow]);
   const shown = visible.slice(0, limit);
 
   /** Excel-style movement: Enter/↓ down, ↑ up, Tab right, Shift+Tab left, Esc cancel typing in the cell. */
@@ -322,7 +323,9 @@ export function StockGrid({ editable }: { editable: boolean }) {
               const qty = Number(toText(r.base[IDX.qty])) || 0;
               const min = Number(toText(r.base[IDX.min_qty])) || 0;
               return (
-                <tr key={r.key} className={err ? "bg-red-50" : r.id === null ? "bg-sky-50" : ""} title={err}>
+                <tr key={r.key} onFocus={() => setFocusedRow(r.key)}
+                  onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocusedRow(null); }}
+                  className={err ? "bg-red-50" : r.id === null ? "bg-sky-50" : ""} title={err}>
                   <td className="border-r border-b border-slate-200 bg-slate-50 px-2 text-right text-xs whitespace-nowrap text-slate-500 tabular-nums">
                     {err && <span className="mr-1 font-bold text-red-600" title={err}>!</span>}
                     {r.id ?? <span className="font-semibold text-sky-600">new</span>}

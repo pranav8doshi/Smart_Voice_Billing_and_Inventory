@@ -79,6 +79,7 @@ Extract:
 - Every ITEM line (skip tax/GST/discount/round-off/total rows). qty must be the quantity, not a price or a size like 2.75-18.
 - Keep repeated rows separate. description = full Description of Goods, including wrapped text and brand.
 - part_number = exact P/N, B/N or Part No, preserving spaces, slashes and hyphens. Leave blank if empty. Never use HSN/SAC or serial number.
+- RUBY SALES CORPORATION / Honda invoices: estimate_layout is "other" even when a Rack column exists. There may be TWO Part No columns. Read the populated LEFT Part No between Sl. No. and Description of Goods. Ignore the empty Part No after GST and the rack location. Include the serial and full code at the start of line_text. Preserve trailing suffixes such as "- S". Check 0 vs O against the image. Flag unclear codes in review_reason without guessing.
 - qty = Billed Quantity, Quantity or Qty. Ignore units (PCS, NOS, PIC, SET). discount_pct = Disc / Discount %, including printed zero. Never use GST %.
 - SHIV AUTO AGENCY: Price is mrp. Ignore Taxable Rate. NEW SHIV AUTOMOBILE (NS/...): Rate is mrp.
 - Shiva Sales ESTIMATE: use Est No and Est Date. List Price is mrp, Price is rate, Bill Total excludes old balance. Party Details is the buyer.
@@ -124,6 +125,6 @@ export async function scanSupplierBill(files: { data: Uint8Array; mime: string }
   const text = interaction.output_text;
   if (!text) throw new Error("AI returned no output");
   const parsed = BillScanSchema.parse(JSON.parse(text));
-  const lines = parsed.lines.map(line => normalizeEstimateLine(line, parsed.estimate_layout));
+  const lines = parsed.lines.map(line => normalizeEstimateLine(line, parsed.estimate_layout, parsed.supplier_name));
   return { ...parsed, lines, model_used: `gemini:${GEMINI_MODEL}`, latency_ms: Date.now() - started };
 }
