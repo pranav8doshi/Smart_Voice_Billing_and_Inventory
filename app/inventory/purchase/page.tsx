@@ -58,24 +58,30 @@ function SupplierBill() {
       });
       const up = await res.json();
       if (!res.ok) throw new Error(up.error ?? "Upload failed");
+      if (up.uploads?.length !== prepared.length) throw new Error("Some pages could not be uploaded. Please retry.");
       const sb = supabaseBrowser();
       await Promise.all(up.uploads.map(async (u: { path: string; token: string; mime: string }, i: number) => {
         const { error } = await sb.storage.from(SUPPLIER_BILLS_BUCKET).uploadToSignedUrl(u.path, u.token, prepared[i].blob, { contentType: u.mime });
         if (error) throw new Error(`Upload failed: ${error.message}`);
       }));
 
-      setStep({ kind: "reading", text: "Reading the bill… (10–30 s)" });
+      setStep({ kind: "reading", text: files.length > 1 ? `Reading all ${files.length} pages…` : "Reading the bill…" });
       const scanRes = await apiFetch("/api/purchases/scan", {
         method: "POST", body: JSON.stringify({ files: up.uploads.map((u: { path: string; mime: string }) => ({ path: u.path, mime: u.mime })) }),
       });
       const scan: ScanResult & { error?: string } = await scanRes.json();
       if (!scanRes.ok || !scan.lines?.length) {
-        if (prepared[0].mime !== "application/pdf" && (scanRes.ok || scanRes.status === 502)) {
-          setErr("Could not read the items. Try clearer photos or enter them alongside the photos.");
+        if (prepared[0].mime !== "application/pdf" && (scanRes.ok || scanRes.status === 502 || scanRes.status === 422)) {
+          setErr(scanRes.status === 422 && scan.error ? scan.error :
+            "Could not read the items. Try clearer photos or enter them alongside the photos.");
           setStep({ kind: "unreadable", paths: up.uploads.map((u: { path: string }) => u.path), photos: prepared.map(p => p.blob) });
           return;
         }
         throw new Error(scan.error ?? "Could not read the bill");
+      }
+      if (files.length > 1 && (scan.page_counts?.length !== files.length ||
+        scan.page_counts.reduce((sum, n) => sum + n, 0) !== scan.lines.length)) {
+        throw new Error("Could not verify all pages. Please retry before adding stock.");
       }
       setStep({ kind: "review", scan, previews: prepared.map(p => URL.createObjectURL(p.blob)) });
     } catch (e) {

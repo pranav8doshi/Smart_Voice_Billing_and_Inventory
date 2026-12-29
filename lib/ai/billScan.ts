@@ -24,6 +24,7 @@ export const BillLineSchema = z.object({
 export type BillLine = z.infer<typeof BillLineSchema>;
 
 export const BillScanSchema = z.object({
+  summary_only: z.boolean().default(false),
   estimate_layout: z.enum(["item_code", "rack", "other"]).default("other"),
   supplier_name: z.string(),
   invoice_no: z.string(),
@@ -36,6 +37,7 @@ export type BillScan = z.infer<typeof BillScanSchema>;
 const SCHEMA = {
   type: "object",
   properties: {
+    summary_only: { type: "boolean", description: "True only for a legible final page with totals and no item rows. False if unclear." },
     estimate_layout: { type: "string", enum: ["item_code", "rack", "other"] },
     supplier_name: { type: "string", description: "Seller / distributor name printed on the bill. Empty if unknown." },
     invoice_no: { type: "string", description: "Bill / invoice number. Empty if none." },
@@ -64,7 +66,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ["estimate_layout", "supplier_name", "invoice_no", "invoice_date", "bill_total", "lines"],
+  required: ["summary_only", "estimate_layout", "supplier_name", "invoice_no", "invoice_date", "bill_total", "lines"],
 } as const;
 
 const PROMPT = `You read purchase bills (supplier invoices) for a two-wheeler spare parts shop in Maharashtra, India.
@@ -96,9 +98,11 @@ Match each line to the CATALOG below (id|brand|bike models|description|part no):
   and list others in alternatives (max 3). Use item_id 0 only if no catalog row is that kind of part.
 - Handwritten text may be misspelled or abbreviated (brg = bearing, cbl = cable, assy/assm = assembly).`;
 
-/** Read one supplier bill (1–6 photos or a PDF) with Gemini and propose catalog matches. */
+export class UnreadablePage extends Error {}
+
+/** Scan photos independently so a valid first page cannot hide missing pages. */
 export async function scanSupplierBill(files: { data: Uint8Array; mime: string }[], catalog: CatalogLine[], hints: string)
-  : Promise<BillScan & { model_used: string; latency_ms: number }> {
+{
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY not set");
   const ai = new GoogleGenAI({ apiKey });
@@ -110,21 +114,42 @@ export async function scanSupplierBill(files: { data: Uint8Array; mime: string }
       : { type: "image" as const, data: Buffer.from(f.data).toString("base64"), mime_type: f.mime },
   );
 
-  const interaction = await ai.interactions.create({
-    model: GEMINI_MODEL,
-    system_instruction: PROMPT,
-    input: [
-      { type: "text", text: [buildCatalogText(catalog), hints].filter(Boolean).join("\n\n") },
-      ...parts,
-      { type: "text", text: `Read this supplier bill (${files.length} file(s), same bill) and return JSON.` },
-    ],
-    generation_config: { temperature: 0.1, thinking_level: "low" },
-    response_format: { type: "text", mime_type: "application/json", schema: SCHEMA },
-    store: false,
-  });
-  const text = interaction.output_text;
-  if (!text) throw new Error("AI returned no output");
-  const parsed = BillScanSchema.parse(JSON.parse(text));
-  const lines = parsed.lines.map(line => normalizeEstimateLine(line, parsed.estimate_layout, parsed.supplier_name));
-  return { ...parsed, lines, model_used: `gemini:${GEMINI_MODEL}`, latency_ms: Date.now() - started };
+  const context = [buildCatalogText(catalog), hints].filter(Boolean).join("\n\n");
+  const pages = await Promise.all(parts.map(async (part, index) => {
+    const task = part.type === "document" ? "Read all pages of this supplier PDF." :
+      `Read photo ${index + 1} of ${parts.length}. Extract every item on this page even if the header is missing or numbering continues. Ignore brought-forward and carried-forward totals. Leave absent header fields empty.`;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const interaction = await ai.interactions.create({
+          model: GEMINI_MODEL,
+          system_instruction: PROMPT,
+          input: [
+            { type: "text", text: context }, part,
+            { type: "text", text: task + " Return JSON." },
+          ],
+          generation_config: { temperature: 0.1, thinking_level: "low" },
+          response_format: { type: "text", mime_type: "application/json", schema: SCHEMA },
+          store: false,
+        });
+        if (!interaction.output_text) throw new Error("AI returned no output");
+        const page = BillScanSchema.parse(JSON.parse(interaction.output_text));
+        if (page.lines.length || (index > 0 && index === parts.length - 1 && page.summary_only && page.bill_total > 0)) {
+          return page;
+        }
+      } catch (error) {
+        console.error(`[purchases/scan] page ${index + 1}, attempt ${attempt} failed`, error);
+      }
+    }
+    throw new UnreadablePage(`Could not read items on page ${index + 1} of ${parts.length}. Check that page and retry, or enter the bill manually.`);
+  }));
+
+  const header = (key: "supplier_name" | "invoice_no" | "invoice_date") =>
+    pages.find(p => p[key].trim())?.[key].trim() ?? "";
+  const supplier_name = header("supplier_name");
+  const lines = pages.flatMap(p => p.lines.map(line => normalizeEstimateLine(line, p.estimate_layout, supplier_name)));
+  return {
+    supplier_name, invoice_no: header("invoice_no"), invoice_date: header("invoice_date"),
+    bill_total: pages[pages.length - 1].bill_total, lines, page_counts: pages.map(p => p.lines.length),
+    model_used: `gemini:${GEMINI_MODEL}`, latency_ms: Date.now() - started,
+  };
 }

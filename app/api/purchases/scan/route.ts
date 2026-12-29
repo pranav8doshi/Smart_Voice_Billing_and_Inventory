@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { allItems } from "@/lib/inventory/pages";
 import { SUPPLIER_BILL_MAX_FILES, SUPPLIER_BILLS_BUCKET } from "@/lib/config";
-import { scanSupplierBill } from "@/lib/ai/billScan";
+import { scanSupplierBill, UnreadablePage } from "@/lib/ai/billScan";
 import { readSupplierPdf } from "@/lib/inventory/supplierPdf";
 import { resolvePurchaseLines, type PurchaseCatalogItem, type SupplierCode } from "@/lib/matching/purchase";
 import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
@@ -21,6 +21,9 @@ export async function POST(req: Request) {
   return handle(async () => {
     await requireCaller(req, { owner: true });
     const { files } = await readBody(req, Body);
+    if (files.length > 1 && files.some(f => f.mime === "application/pdf")) {
+      throw new HttpError(400, "Upload one PDF or photos in page order.");
+    }
     const db = supabaseAdmin();
 
     const blobs = await Promise.all(
@@ -37,18 +40,16 @@ export async function POST(req: Request) {
 
     let scan = blobs.length === 1 && blobs[0].mime === "application/pdf"
       ? await readSupplierPdf(blobs[0].data).catch(() => null) : null;
-    let lastErr: unknown;
-    for (let attempt = 0; attempt < 2 && !scan; attempt++) {
-      try {
-        scan = await scanSupplierBill(blobs, catalog, "");
-      } catch (e) {
-        lastErr = e;
-        console.error(`[purchases/scan] attempt ${attempt + 1} failed:`, e);
-      }
-    }
+    let pageCounts: number[] | undefined;
     if (!scan) {
-      const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
-      throw new HttpError(502, `Could not read the bill (${msg}). Try a clearer photo, or use manual entry.`);
+      try {
+        const result = await scanSupplierBill(blobs, catalog, "");
+        if (files.length > 1) pageCounts = result.page_counts;
+        scan = result;
+      } catch (e) {
+        if (e instanceof UnreadablePage && files.length > 1) throw new HttpError(422, e.message);
+        throw new HttpError(502, "Could not read the bill.");
+      }
     }
 
     const supplierNorm = scan.supplier_name.trim().toLowerCase().replace(/\s+/g, " ");
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
       invoice_date: /^\d{4}-\d{2}-\d{2}$/.test(scan.invoice_date) ? scan.invoice_date : "",
       bill_total: scan.bill_total || null,
       lines,
+      page_counts: pageCounts,
       duplicate,
       model_used: scan.model_used,
       latency_ms: scan.latency_ms,

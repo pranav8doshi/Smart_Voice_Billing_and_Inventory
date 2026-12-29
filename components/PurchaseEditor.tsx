@@ -12,6 +12,7 @@ import Image from "next/image";
 import { ItemSearch, toItemInfo, type ItemInfo } from "./ItemSearch";
 
 export type ScanResult = {
+  page_counts?: number[];
   supplier_name: string; invoice_no: string; invoice_date: string; bill_total: number | null;
   lines: PurchaseLine[]; duplicate: boolean; model_used: string; file_paths: string[];
 };
@@ -37,6 +38,8 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
   const [picker, setPicker] = useState<{ lineKey: string | null } | null>(null);
   const [showOriginal, setShowOriginal] = useState(true);
   const [page, setPage] = useState(0);
+  const [summaryConfirmed, setSummaryConfirmed] = useState(false);
+  const summaryPage = scan?.page_counts?.includes(0) ? scan.page_counts.length : null;
   const [zoom, setZoom] = useState(1);
   const confirmDialog = useRef<HTMLDialogElement>(null);
   const [suppliers, setSuppliers] = useState<string[]>([]);
@@ -101,6 +104,7 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
 
   function review() {
     setErr(null);
+    if (summaryPage && !summaryConfirmed) return setErr(`Check that page ${summaryPage} contains only totals before continuing.`);
     if (!supplier.trim()) return setErr("Enter the supplier name.");
     if (invoiceDate && !isoDate(invoiceDate)) return setErr("Enter a valid date in DD/MM/YYYY format.");
     if (saving.length === 0) return setErr("Tick at least one item.");
@@ -176,6 +180,20 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
         </label>
       </div>
 
+      {scan?.page_counts && <div className="mx-4 mt-3 space-y-2 text-sm">
+        <p className="font-semibold">Rows read from each photo</p>
+        <div className="flex flex-wrap gap-2">
+          {scan.page_counts.map((count, i) => <button type="button" key={i}
+            className="btn-secondary min-h-10 px-3 text-sm" aria-pressed={showOriginal && page === i}
+            onClick={() => { setPage(i); setZoom(1); setShowOriginal(true); }}>
+            Page {i + 1} · {count} {count === 1 ? "row" : "rows"}
+          </button>)}
+        </div>
+        {summaryPage && <label className="flex gap-2 rounded-lg bg-amber-50 p-3 text-amber-900">
+          <input type="checkbox" checked={summaryConfirmed} onChange={e => setSummaryConfirmed(e.target.checked)} />
+          I checked page {summaryPage}. It contains totals only, with no items to add.
+        </label>}
+      </div>}
       <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Bill items <span className="text-sm font-normal text-slate-500">{saving.length} of {lines.length} selected</span></h2>
         {hasOriginal && <button className="min-h-10 text-sm font-semibold text-emerald-800" aria-expanded={showOriginal}
