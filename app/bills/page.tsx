@@ -139,6 +139,7 @@ export default function BillsPage() {
   }
 
   const checkbox = "size-4 shrink-0 cursor-pointer accent-emerald-700";
+  const rowAction = "grid h-11 w-10 place-items-center rounded-lg text-emerald-800 hover:bg-emerald-100 disabled:opacity-50";
   const grid = "items-center gap-1 px-3 " + (selecting ? "grid-cols-[1.5rem_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_auto]");
   const columns = "lg:grid lg:grid-cols-[0.7fr_1fr_1.6fr_0.7fr_1fr_1fr] lg:items-center lg:gap-2";
   const actionClass = "inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50";
@@ -192,7 +193,7 @@ export default function BillsPage() {
                 {selecting && <span />}
                 <div className={columns}><span>Bill No</span><span>Date</span><span>Customer</span><span>Type</span>
                   <span className="text-right">Amount</span><span className="text-right">Account now</span></div>
-                {!selecting && <span className="w-20 text-center">Actions</span>}
+                {!selecting && <span className={isOwner ? "w-30 text-center" : "w-20 text-center"}>Actions</span>}
               </div>
               <ul className="divide-y divide-slate-100">
                 {bills.map(b => {
@@ -227,10 +228,14 @@ export default function BillsPage() {
                     <li key={b.id} className={"grid hover:bg-slate-50 " + grid}>
                       <Link href={`/bills/${b.id}`} className="min-w-0">{details}</Link>
                       <div className="flex">
+                        {isOwner && <Link href={`/bills/${b.id}?edit=1`} prefetch={false}
+                          title={`Edit bill ${number}`} aria-label={`Edit bill ${number}`} className={rowAction}>
+                          <Icon name="edit" size={18} />
+                        </Link>}
                         {(["share", "print"] as const).map(action => {
                           const title = (action === "share" ? "Share" : "Print") + " bill " + number;
                           return <button key={action} title={title} aria-label={title} disabled={!!busy}
-                            className="grid h-11 w-10 place-items-center rounded-lg text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                            className={rowAction}
                             onClick={() => run([b], action)}>
                             <Icon name={action === "share" ? "share" : "printer"} size={18} />
                           </button>;

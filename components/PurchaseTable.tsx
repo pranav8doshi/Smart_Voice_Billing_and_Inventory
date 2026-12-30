@@ -47,6 +47,11 @@ export function PurchaseTable({ lines, items, quantities, update, choose, remove
         </thead>
         {lines.map((l, index) => {
           const row = index + 1;
+          if (editing && l.history_id) return (
+            <tbody key={l.key}><tr><td colSpan={7} className="border-t bg-slate-50 p-3 text-sm">
+              #{row} {l.part_number} {l.description} · Qty {l.qty} · ₹{l.rate ?? 0} each · Stock item permanently deleted. Original line retained.
+            </td></tr></tbody>
+          );
           const item = l.item_id ? items.get(l.item_id) : undefined;
           const manual = !editing && l.match === "manual";
           const ambiguous = !l.item_id && l.match === "ambiguous";

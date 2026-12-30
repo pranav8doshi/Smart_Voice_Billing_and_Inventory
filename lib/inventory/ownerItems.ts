@@ -14,6 +14,6 @@ export async function loadAllItems(): Promise<ItemRecord[]> {
     category: (r.category as string) ?? null, qty: Number(r.qty), min_qty: Number(r.min_qty),
     mrp: Number(r.mrp ?? 0), cost_price: num(r.cost_price),
     discount_pct: num(r.discount_pct),
-    rack_location: (r.rack_location as string) ?? null, keywords: (r.keywords as string) ?? "", active: Boolean(r.active),
+    rack_location: (r.rack_location as string) ?? null, keywords: (r.keywords as string) ?? "",
   }));
 }

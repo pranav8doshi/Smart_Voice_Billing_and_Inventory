@@ -110,7 +110,8 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
     if (invoiceDate && !isoDate(invoiceDate)) return setErr("Enter a valid date in DD/MM/YYYY format.");
     if (saving.length === 0) return setErr("Tick at least one item.");
     if (existing && saving.some(l => !l.description.trim())) return setErr("Enter a part name for every selected line.");
-    const missing = saving.find(l => !l.item_id && (l.match !== "none" || !l.description.trim() || l.mrp === null));
+    const missing = saving.find(l => !l.item_id && !l.history_id
+      && (l.match !== "none" || !l.description.trim() || l.mrp === null));
     if (missing) return setErr(`Line ${lines.indexOf(missing) + 1} needs a catalog match or a new part name and MRP.`);
     if (billTotal && !validAmount(billTotal)) return setErr("Enter a non-negative invoice total with up to two decimal places.");
     if (saving.some(l => (l.mrp !== null && !validAmount(l.mrpText ?? String(l.mrp), false, 8)) ||

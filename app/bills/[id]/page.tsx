@@ -1,18 +1,29 @@
 "use client";
 import { BillDocument } from "@/components/bill/BillDocument";
 import type { Bill } from "@/lib/billLayout";
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { loadBill } from "@/lib/loadBill";
 import { useAuth } from "@/components/AuthProvider";
 import { EditBill } from "@/components/bill/EditBill";
 
 export default function BillPage() {
+  return <Suspense fallback={<p className="p-6 text-center">Loading…</p>}><BillDetail /></Suspense>;
+}
+
+function BillDetail() {
   const { id } = useParams<{ id: string }>();
   const [bill, setBill] = useState<Bill | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const owner = useAuth().profile.role === "owner";
-  const [editing, setEditing] = useState(false);
+  const params = useSearchParams();
+  const editing = params.get("edit") === "1";
+  function setEditing(enabled: boolean) {
+    const url = new URL(window.location.href);
+    if (enabled) url.searchParams.set("edit", "1");
+    else url.searchParams.delete("edit");
+    window.history.replaceState(null, "", url);
+  }
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -31,7 +42,7 @@ export default function BillPage() {
   if (bill === undefined) return <p className="p-6 text-center">Loading…</p>;
   if (!bill) return <p className="p-6 text-center">Bill not found.</p>;
 
-  if (owner && editing) return <EditBill key={bill.id} bill={bill} cancel={() => setEditing(false)}
+  if (owner && editing && bill.revision != null) return <EditBill key={bill.id} bill={bill} cancel={() => setEditing(false)}
     saved={() => { setEditing(false); setBill(undefined); setReload(n => n + 1); }} />;
 
   return <>

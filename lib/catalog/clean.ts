@@ -32,7 +32,6 @@ export type CleanItem = {
   cost_price: number | null;
   qty: number;
   min_qty: number;
-  active: boolean;
 };
 
 /** Known brand spellings → canonical display name (keys are lowercase, spaces collapsed). */
@@ -195,7 +194,6 @@ export function cleanRow(r: RawItemRow): CleanItem | null {
     cost_price: num(r.final_price),
     qty: Math.max(0, Math.trunc(num(r.qty) ?? 0)),
     min_qty: Math.max(0, Math.trunc(num(r.min_qty) ?? DEFAULT_MIN_QTY)),
-    active: true,
   };
 }
 

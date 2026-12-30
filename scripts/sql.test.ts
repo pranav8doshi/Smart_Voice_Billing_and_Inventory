@@ -131,6 +131,10 @@ describe("migration + RPCs", () => {
       `select public.dashboard(30, 5)`);
     const d = r.rows[0].dashboard;
     expect(d.today.bills).toBe(1);
+    expect(d.daily).toHaveLength(60);
+    expect(d.daily.at(-1)).toMatchObject({bills:1,sales: (d.today as {bills:number;total:number}).total});
+    expect(d.daily[0]).toMatchObject({bills:0,sales:0,cash:0,upi:0,credit:0});
+    expect(d.accounts).toMatchObject({due:expect.any(Number),advance:expect.any(Number)});
     expect((d.out_of_stock as { id: number }[]).map((x) => Number(x.id))).toContain(30);
     expect((d.top_movers as { id: number }[]).map((x) => Number(x.id))).toContain(18);
     expect(d.lost_sales).toHaveLength(1);
@@ -749,6 +753,46 @@ describe("supplier bill corrections", () => {
   const bill = { supplier_name: "Correction test", invoice_no: "A", update_cost: true, source: "scan",
     file_paths: ["2026-12-01/original.pdf"], lines: [row, { ...row, qty: 6 }] };
 
+  it("permanently deletes a sold product while preserving editable documents and stock history", async () => {
+    await db.exec("reset role; begin");
+    try {
+      await as(OWNER);
+      const purchase = await create(bill);
+      const item = await part(row.part_number);
+      await db.exec("set local role authenticated");
+      const sale = (await db.query<{id:number}>("select submit_bill($1::jsonb) id",
+        [JSON.stringify({payment_mode:"cash",lines:[{item_id:item.id,qty:2}]})])).rows[0].id;
+      const info = (await db.query<{brand:string;description:string}>("select brand,description from items where id=$1",[item.id])).rows[0];
+      const remove = (qty:number) => db.query("select delete_stock_item($1,$2,$3,$4,$5)",
+        [item.id,qty,info.description,info.brand,row.part_number]);
+      await as(STAFF);
+      await db.exec("savepoint wrong_role");
+      await expect(remove(8)).rejects.toThrow(/owner only/i);
+      await db.exec("rollback to wrong_role");
+      await as(OWNER);
+      await db.exec("savepoint wrong_qty");
+      await expect(remove(9)).rejects.toThrow(/changed/);
+      await db.exec("rollback to wrong_qty");
+      await remove(8);
+      const catalog = () => db.query("select id from owner_items() where part_number=$1",[row.part_number]);
+      expect((await catalog()).rows).toEqual([]);
+      const sold = (await db.query<{id:number;item_id:number|null;qty:number}>(
+        "select id,item_id,qty from bill_items where bill_id=$1",[sale])).rows[0];
+      expect(sold).toMatchObject({item_id:null,qty:2});
+      await db.query("select revise_bill($1,1,$2::jsonb,180,$3::jsonb)",[sale,
+        JSON.stringify([{...sold,price:90,mrp:100,discount_pct:10,description:"Lever"}]),
+        JSON.stringify({bill_no:7654333,bill_date:"2026-12-25",payment_mode:"cash",pkg_fwd:0,scheme:0,round_off:0})]);
+      const history = (await db.query("select id as history_id from purchase_items where purchase_id=$1 and item_id is null",[purchase])).rows;
+      expect(history).toHaveLength(2);
+      await revise(purchase,1,{...bill,lines:history,original_line_count:2});
+      expect((await db.query("select total::float from purchases where id=$1",[purchase])).rows).toEqual([{total:750}]);
+      await revise(purchase,2,{},true);
+      await db.query("select delete_bills($1::bigint[])",[[sale]]);
+      expect((await catalog()).rows).toEqual([]);
+      expect((await db.query("select delta from stock_movements where deleted_item_id=$1",[item.id])).rows.length).toBeGreaterThan(0);
+    } finally { await db.exec("rollback; reset role"); }
+  });
+
   it("nets repeated lines, protects revisions and originals, and reverses the corrected quantities once", async () => {
     await db.exec("reset role");
     await as(OWNER);
@@ -897,11 +941,31 @@ it("edits the original sale and removes the customer without reversing stock or 
     };
     const original = {id:line,item_id:18,qty:1,price:999};
     const extra = {item_id:22,qty:2,price:15};
+    const details = {bill_no:7654321,bill_date:"2026-12-25",payment_mode:"upi",customer_name:"Printed name",
+      customer_phone:"9876500234",customer_address:"New address",pkg_fwd:5,scheme:3,round_off:-0.25};
+    const revised = {...original,qty:2,description:"Edited",part_number:"X-1",mrp:80,discount_pct:25,price:60};
+    const revise = (rows:unknown[], expected=0) => db.query("select revise_bill($1,$2,$3::jsonb,30,$4::jsonb)",
+      [id,expected,JSON.stringify(rows),JSON.stringify(details)]);
     await as(STAFF);
+    await reject(() => revise([revised]),/Owner only/);
     await reject(remove,/Owner only/);
     await reject(() => edit(0,[original]),/Owner only/);
     await as(OWNER);
     await reject(() => edit(0,[]),/Keep at least/);
+    await db.exec("savepoint full_edit");
+    await reject(() => revise([{...revised,price:75}]),/Invalid bill line/);
+    await reject(() => revise([{...revised,discount_pct:110}]),/Invalid bill line/);
+    await revise([revised]);
+    expect(await stock()).toEqual([{qty:18},{qty:20}]);
+    expect(await sale()).toMatchObject({total:121.75,received:30,revision:1});
+    expect((await db.query("select balance::float from customers where id=$1",[customer])).rows).toEqual([{balance:81.75}]);
+    expect((await db.query("select description,part_number,mrp::float,discount_pct::float,unit_price::float from bill_items where id=$1",[line])).rows)
+      .toEqual([{description:"Edited",part_number:"X-1",mrp:80,discount_pct:25,unit_price:60}]);
+    await reject(() => revise([revised]),/Bill changed/);
+    await revise([revised,{...revised,...extra,mrp:20,id:null}],1);
+    expect(await stock()).toEqual([{qty:18},{qty:18}]);
+    expect(await sale()).toMatchObject({total:151.75,revision:2});
+    await db.exec("rollback to full_edit");
     await reject(() => edit(0,[original,original]),/Invalid/);
     await reject(() => edit(0,[original,{...extra,qty:21}]),/Insufficient/);
     expect(await stock()).toEqual([{qty:18},{qty:20}]);
@@ -919,6 +983,18 @@ it("edits the original sale and removes the customer without reversing stock or 
     await db.exec("reset role");
     expect((await db.query("select amount::float from private.account_payments where deleted_customer_id=$1",[customer])).rows)
       .toEqual([{amount:10}]);
+  } finally { await db.exec("rollback; reset role"); }
+});
+
+it("prevents old stock clients from hiding a product", async () => {
+  await db.exec("reset role; begin");
+  try {
+    await as(OWNER);
+    await db.exec("set local role authenticated; savepoint before_retirement");
+    await expect(db.query(`select apply_item_changes('[{"op":"update","id":18,"fields":{"active":false}}]')`))
+      .rejects.toThrow(/stock_items_cannot_be_retired/);
+    await db.exec("rollback to before_retirement");
+    expect((await db.query("select id from items where id=18")).rows).toHaveLength(1);
   } finally { await db.exec("rollback; reset role"); }
 });
 

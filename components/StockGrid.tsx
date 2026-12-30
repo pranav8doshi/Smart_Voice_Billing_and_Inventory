@@ -11,6 +11,7 @@ import { loadAllItems } from "@/lib/inventory/ownerItems";
 import { normalizeText } from "@/lib/text/normalize";
 import { STOCK_COLUMNS, parseSheet, planStockFileUpdate, plansToOps, stockFileRows, type ItemRecord } from "@/lib/inventory/excel";
 import { Icon } from "./Icon";
+import { StockItemAction } from "./StockItemAction";
 
 type Cell = string | number | null;
 type GridRow = { key: string; id: number | null; base: Cell[] }; // base = saved values (as in the stock file)
@@ -23,11 +24,11 @@ type Step =
 const ALL_COLS = STOCK_COLUMNS.map((c, i) => ({ ...c, index: i })).filter((c) => c.key !== "id");
 const OWNER_ONLY = new Set(["cost_price", "discount_pct"]); // hidden from staff
 const IDX = Object.fromEntries(STOCK_COLUMNS.map((c, i) => [c.key, i])) as Record<string, number>;
-const TITLE: Record<string, string> = { description: "Part Name", vehicle_models: "Bike Models", active: "Active" };
+const TITLE: Record<string, string> = { description: "Part Name", vehicle_models: "Bike Models" };
 const WIDTH: Record<string, string> = {
   brand: "w-28", part_number: "w-36", vehicle_models: "w-36", description: "min-w-60", category: "w-24",
   qty: "w-16", min_qty: "w-14", mrp: "w-24", cost_price: "w-20", discount_pct: "w-16",
-  rack_location: "w-20", keywords: "w-40", active: "w-16",
+  rack_location: "w-20", keywords: "w-40",
 };
 const NUMERIC = new Set(["qty", "min_qty", "mrp", "cost_price", "discount_pct"]);
 const PAGE = 200;
@@ -160,7 +161,7 @@ export function StockGrid({ editable }: { editable: boolean }) {
 
   function addRow() {
     const key = `n${Date.now()}`;
-    const base: Cell[] = STOCK_COLUMNS.map((c) => (c.key === "active" ? "Yes" : c.key === "vehicle_models" ? "ALL" : c.key === "qty" ? 0 : null));
+    const base: Cell[] = STOCK_COLUMNS.map((c) => (c.key === "vehicle_models" ? "ALL" : c.key === "qty" ? 0 : null));
     const row = { key, id: null, base };
     setRows((rs) => [row, ...rs]);
     setUndoStack((s) => [...s, { kind: "addRow", row }]);
@@ -199,7 +200,7 @@ export function StockGrid({ editable }: { editable: boolean }) {
     }
     // Blank new rows (added but never filled in) are ignored rather than blocking the save.
     for (const r of changed) {
-      if (r.id === null && COLS.every((c) => c.key === "active" || c.key === "vehicle_models" || c.key === "qty" || valueOf(r, c.index) === toText(r.base[c.index]))) {
+      if (r.id === null && COLS.every((c) => c.key === "vehicle_models" || c.key === "qty" || valueOf(r, c.index) === toText(r.base[c.index]))) {
         problems.delete(r.key);
       }
     }
@@ -232,6 +233,7 @@ export function StockGrid({ editable }: { editable: boolean }) {
   }
 
   const issues = useMemo(() => partNumberIssues(items ?? []), [items]);
+  const byId = useMemo(() => new Map(items?.map(item => [item.id, item])), [items]);
   const terms = normalizeText(q).split(" ").filter(Boolean);
   const visible = useMemo(() => rows.filter((r) => {
     if (r.id === null) return true;
@@ -248,8 +250,9 @@ export function StockGrid({ editable }: { editable: boolean }) {
   }), [rows, filter, q, rowChanged, focusedRow, issues]);
   const shown = visible.slice(0, limit);
 
-  /** Excel-style movement: Enter/↓ down, ↑ up, Tab right, Shift+Tab left, Esc cancel typing in the cell. */
-  function onCellKey(e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>, r: GridRow, colIndex: number) {
+  /** Arrow keys move between cells. Leave modified horizontal arrows available for text selection. */
+  function onCellKey(e: React.KeyboardEvent<HTMLInputElement>, r: GridRow, colIndex: number) {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Escape") {
       const f = focusStart.current;
       if (f && f.rowKey === r.key && f.col === colIndex) writeCell(r.key, colIndex, f.value);
@@ -261,50 +264,73 @@ export function StockGrid({ editable }: { editable: boolean }) {
     let toCol = ci;
     if (e.key === "Enter" || e.key === "ArrowDown") toRow = at + 1;
     else if (e.key === "ArrowUp") toRow = at - 1;
-    else if (e.key === "Tab") toCol = e.shiftKey ? ci - 1 : ci + 1;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+      // At the grid edge, keep the current cell selected without changing a dropdown value.
+      e.preventDefault();
+      toCol += e.key === "ArrowLeft" ? -1 : 1;
+    } else if (e.key === "Tab") toCol = e.shiftKey ? ci - 1 : ci + 1;
     else return;
     if (toRow < 0 || toRow >= shown.length || toCol < 0 || toCol >= COLS.length) return;
     e.preventDefault();
     focusCell(shown[toRow].key, COLS[toCol].index);
   }
 
-  const tab = (on: boolean) => `h-8 rounded-md border px-3 text-xs font-semibold ${on ? "border-emerald-700 bg-emerald-700 text-white" : "border-slate-300 bg-white"}`;
-  const tool = "inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium shadow-sm hover:bg-slate-50 disabled:opacity-40";
+  const tab = (on: boolean) => `h-9 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold @min-[60rem]:px-3 ${on ? "border-emerald-700 bg-emerald-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`;
+  const tool = "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium shadow-sm enabled:hover:bg-slate-50 disabled:opacity-40";
 
   if (!items) return <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500">{loadErr ?? "Loading stock…"}</p>;
 
   return (
-    <section className="space-y-2" onKeyDown={onTableKey}>
+    <fieldset disabled={busy} className="@container min-w-0 space-y-2" onKeyDown={onTableKey}>
       <div className="flex flex-wrap items-center gap-2">
-        <input className="h-9 w-72 rounded-lg border border-slate-300 px-3 text-sm shadow-sm outline-none focus:border-emerald-600" placeholder="Search any column or ID…"
-          value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} />
-        {([["all", `All (${rows.filter((r) => r.id !== null).length})`], ["low", "Low"], ["out", "Out"], ...(editable ? [["missing", `No part no. (${issues.missing.size})`], ["repeated", `Shared no. (${issues.repeated.size})`], ["changed", `Changed (${unsaved})`]] : [])] as [Filter, string][]).map(([f, label]) => (
-          <button key={f} className={tab(filter === f)} onClick={() => { setFilter(f); setLimit(PAGE); }}>{label}</button>
-        ))}
-        <span className="flex-1" />
-        {editable && (
-          <>
-            <button className={tool} onClick={undo} disabled={undoStack.length === 0} title="Undo (Ctrl+Z)">↶ Undo</button>
-            <button className={tool} onClick={redo} disabled={redoStack.length === 0} title="Redo (Ctrl+Y)">↷ Redo</button>
-            <button className={tool} onClick={addRow}><Icon name="plus" size={16} /> Add row</button>
-          </>
-        )}
+        <label className="relative min-w-0 flex-[1_1_12rem]">
+          <Icon name="search" size={16} className="pointer-events-none absolute top-2.5 left-3 text-slate-500" />
+          <input type="search" aria-label="Search stock" className="h-9 w-full rounded-lg border border-slate-300 bg-white pr-2 pl-9 text-sm shadow-sm outline-none focus:border-emerald-600"
+            placeholder="Search stock or ID…" value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} />
+        </label>
+        <div role="group" aria-label="Stock filters" className="flex flex-wrap gap-1.5">
+          {([["all", `All (${items.length})`], ["low", "Low"], ["out", "Out"], ...(editable ? [
+            ["missing", `No part no. (${issues.missing.size})`], ["repeated", `Shared no. (${issues.repeated.size})`],
+            ["changed", `Changed (${unsaved})`],
+          ] : [])] as [Filter, string][]).map(([f, label]) => (
+            <button key={f} aria-pressed={filter === f} className={tab(filter === f)}
+              onClick={() => { setFilter(f); setLimit(PAGE); }}>{label}</button>
+          ))}
+        </div>
       </div>
 
       {editable && (
-        <div className={`flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-sm ${unsaved ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
-          {unsaved ? (
-            <span className="font-medium text-amber-900"><b>{unsaved}</b> unsaved change(s) — nothing is saved until you click Save.</span>
-          ) : (
-            <span className="text-slate-500">Click a cell and type. Enter/↓ down · ↑ up · Tab right · Esc cancel cell · Ctrl+Z undo · Ctrl+Y redo · Ctrl+S save</span>
-          )}
-          {msg && <span className={msg.ok ? "font-medium text-emerald-700" : "font-medium text-red-700"}>{msg.text}</span>}
-          <span className="flex-1" />
-          <button className={`${tool} text-red-700`} onClick={discard} disabled={unsaved === 0 || busy}>Discard</button>
-          <button className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-40"
-            onClick={save} disabled={unsaved === 0 || busy}>
-            <Icon name="save" size={16} /> {busy ? "Saving…" : `Save${unsaved ? ` (${unsaved})` : ""}`}
-          </button>
+        <div className="rounded-xl border border-slate-200 bg-white px-2 py-2 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button className={tool} onClick={undo} disabled={!undoStack.length} title="Undo (Ctrl+Z)">
+                <Icon name="undo" size={16} /> Undo
+              </button>
+              <button className={tool} onClick={redo} disabled={!redoStack.length} title="Redo (Ctrl+Y)">
+                <Icon name="redo" size={16} /> Redo
+              </button>
+              <button className={tool + " border-emerald-200 text-emerald-800"} onClick={addRow}>
+                <Icon name="plus" size={16} /> Add row
+              </button>
+            </div>
+            <div className="ml-auto flex items-center gap-2">
+              <button className={tool + " text-red-700"} onClick={discard} disabled={!unsaved || busy}>Discard</button>
+              <button className="inline-flex h-9 min-w-24 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-sm font-semibold whitespace-nowrap text-white shadow-sm hover:bg-emerald-800 disabled:opacity-40"
+                onClick={save} disabled={!unsaved || busy} title="Save changes (Ctrl+S)">
+                <Icon name="save" size={16} /> {busy ? "Saving…" : `Save${unsaved ? ` (${unsaved})` : ""}`}
+              </button>
+            </div>
+          </div>
+          <div role="group" aria-label="Keyboard shortcuts" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-200 px-1 pt-2 text-xs text-slate-600">
+            {[["← ↑ ↓ →", "Move"], ["Enter", "Down"], ["Tab", "Right"], ["Shift+Tab", "Left"], ["Esc", "Cancel cell"],
+              ["Ctrl+Z", "Undo"], ["Ctrl+Y", "Redo"], ["Ctrl+S", "Save"]].map(([key, action]) =>
+              <span key={key} className="whitespace-nowrap"><kbd className="kbd">{key}</kbd> {action}</span>)}
+          </div>
+          {unsaved > 0 && <p className="mt-2 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">
+            {unsaved} unsaved {unsaved === 1 ? "row" : "rows"}. Click Save to apply changes.
+          </p>}
+          {msg && <p role="status" className={"mt-2 px-1 text-sm font-medium " + (msg.ok ? "text-emerald-700" : "text-red-700")}>{msg.text}</p>}
         </div>
       )}
 
@@ -313,6 +339,7 @@ export function StockGrid({ editable }: { editable: boolean }) {
           <thead className="sticky top-0 z-10">
             <tr>
               <th className="w-16 border-r border-b border-slate-300 bg-slate-100 px-2 py-1.5 text-right text-xs text-slate-600" title="Item ID (set by the system)">ID</th>
+              {editable && <th className="border-r border-b border-slate-300 bg-slate-100 text-xs text-slate-600">Action</th>}
               {COLS.map((c) => (
                 <th key={c.key} className={`border-r border-b border-slate-300 bg-slate-100 px-2 py-1.5 text-xs whitespace-nowrap text-slate-600 ${NUMERIC.has(c.key) ? "text-right" : "text-left"}`}>
                   {TITLE[c.key] ?? c.title}
@@ -323,6 +350,7 @@ export function StockGrid({ editable }: { editable: boolean }) {
           <tbody>
             {shown.map((r) => {
               const err = rowErrors.get(r.key);
+              const item = r.id === null ? null : byId.get(r.id);
               const qty = Number(toText(r.base[IDX.qty])) || 0;
               const min = Number(toText(r.base[IDX.min_qty])) || 0;
               return (
@@ -333,6 +361,17 @@ export function StockGrid({ editable }: { editable: boolean }) {
                     {err && <span className="mr-1 font-bold text-red-600" title={err}>!</span>}
                     {r.id ?? <span className="font-semibold text-sky-600">new</span>}
                   </td>
+                  {editable && <td className="border-r border-b border-slate-200 text-center"
+                    title={unsaved ? "Save or discard edits first" : undefined}>
+                    {item && <StockItemAction item={item} compact disabled={busy || unsaved > 0} setBusy={setBusy}
+                      onError={text => setMsg({ ok: false, text })}
+                      onSaved={() => {
+                        discard();
+                        setItems(items.filter(i => i.id !== item.id));
+                        setRows(rows.filter(row => row.id !== item.id));
+                        setMsg({ ok: true, text: "Item permanently deleted." });
+                      }} />}
+                  </td>}
                   {COLS.map((c) => {
                     const v = valueOf(r, c.index);
                     const changed = isChanged(r, c.index);
@@ -346,13 +385,6 @@ export function StockGrid({ editable }: { editable: boolean }) {
                       <td key={c.key} className={`border-r border-b border-slate-200 p-0 ${WIDTH[c.key] ?? ""} ${changed ? "bg-amber-100" : ""}`}>
                         {!editable ? (
                           <span className={`block truncate px-2 py-1 ${NUMERIC.has(c.key) ? "text-right" : ""} ${qtyTone}`}>{v}</span>
-                        ) : c.key === "active" ? (
-                          <select {...common} className="h-7 w-full cursor-pointer bg-transparent px-1 outline-none focus:bg-white focus:ring-2 focus:ring-inset focus:ring-emerald-500"
-                            value={v || "Yes"}
-                            onChange={(e) => { writeCell(r.key, c.index, e.target.value); }}
-                            onKeyDown={(e) => onCellKey(e, r, c.index)}>
-                            <option>Yes</option><option>No</option>
-                          </select>
                         ) : (
                           <input {...common}
                             className={`h-7 w-full cursor-cell bg-transparent px-2 outline-none focus:cursor-text focus:bg-white focus:ring-2 focus:ring-inset focus:ring-emerald-500 ${NUMERIC.has(c.key) ? "text-right" : ""} ${c.key === "part_number" ? "font-mono text-xs" : ""} ${qtyTone}`}
@@ -385,13 +417,13 @@ export function StockGrid({ editable }: { editable: boolean }) {
           Show more ({visible.length - limit} left)
         </button>
       )}
-    </section>
+    </fieldset>
   );
 }
 
 function focusCell(rowKey: string, colIndex: number) {
   window.setTimeout(() => {
-    document.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-row="${rowKey}"][data-col="${colIndex}"]`)?.focus();
+    document.querySelector<HTMLInputElement>(`[data-row="${rowKey}"][data-col="${colIndex}"]`)?.focus();
   }, 0);
 }
 
@@ -399,8 +431,7 @@ function focusCell(rowKey: string, colIndex: number) {
 async function loadStaffItems(): Promise<ItemRecord[]> {
   const data = await allItems((after, size) => supabaseBrowser()
     .from("items")
-    .select("id, brand, part_number, vehicle_models, description, category, qty, min_qty, mrp, rack_location, keywords, active")
-    .eq("active", true)
+    .select("id, brand, part_number, vehicle_models, description, category, qty, min_qty, mrp, rack_location, keywords")
     .gt("id", after).order("id").limit(size));
   data.sort((a, b) => a.brand.localeCompare(b.brand) || a.description.localeCompare(b.description));
   return (data ?? []).map((r) => ({

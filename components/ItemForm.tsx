@@ -20,14 +20,13 @@ type FullItem = {
   cost_price: string;
   min_qty: string;
   rack_location: string;
-  active: boolean;
   opening_qty: string; // new items only
 };
 
 const EMPTY: FullItem = {
   brand: "", part_number: "", vehicle_models: "ALL", description: "", category: "", keywords: "",
   mrp: "", discount_pct: "", cost_price: "", min_qty: "2",
-  rack_location: "", active: true, opening_qty: "",
+  rack_location: "", opening_qty: "",
 };
 
 const CATEGORIES = ["tyre", "tube", "oil", "battery", "bearing", "chain", "cable", "lighting", "brake", "filter", "clutch",
@@ -95,7 +94,7 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
         vehicle_models: ((r.vehicle_models as string[]) ?? []).join(", "), description: s(r.description),
         category: s(r.category), keywords: s(r.keywords), mrp: s(r.mrp), discount_pct: s(r.discount_pct),
         cost_price: s(r.cost_price),
-        min_qty: s(r.min_qty), rack_location: s(r.rack_location), active: Boolean(r.active), opening_qty: "",
+        min_qty: s(r.min_qty), rack_location: s(r.rack_location), opening_qty: "",
       });
     });
     return () => {
@@ -137,7 +136,6 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
         cost_price: form.cost_price,
         min_qty: form.min_qty,
         rack_location: form.rack_location,
-        active: form.active,
         opening_qty: form.id ? "" : form.opening_qty,
       },
     });
@@ -222,13 +220,6 @@ export function ItemForm({ itemId, onSaved, onCancel, initial, hideOpeningQty }:
       {!form.id && !hideOpeningQty && text("opening_qty", "Opening stock (qty on shelf now)", {
         inputMode: "numeric", onChange: (e) => set("opening_qty", e.target.value),
       })}
-
-      {form.id && (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="h-5 w-5 accent-emerald-700" checked={form.active} onChange={(e) => set("active", e.target.checked)} />
-          Active (untick to retire this item — it stays in history but is hidden from billing)
-        </label>
-      )}
 
       {err && <p className="text-sm text-red-700">{err}</p>}
       <div className="flex gap-2">

@@ -7,11 +7,11 @@ export type ItemRecord = {
   id: number; brand: string; part_number: string | null; vehicle_models: string[]; description: string;
   category: string | null; qty: number; min_qty: number; mrp: number;
   cost_price: number | null; discount_pct: number | null;
-  rack_location: string | null; keywords: string; active: boolean;
+  rack_location: string | null; keywords: string;
 };
 
 type FieldKey = Exclude<keyof ItemRecord, "id" | "qty">;
-type Kind = "text" | "number" | "int" | "models" | "bool";
+type Kind = "text" | "number" | "int" | "models";
 
 /** Columns of the downloaded stock file (also accepted on upload). Order = column order in Excel. */
 export const STOCK_COLUMNS: { key: keyof ItemRecord; title: string; kind: Kind; aliases: string[] }[] = [
@@ -28,7 +28,6 @@ export const STOCK_COLUMNS: { key: keyof ItemRecord; title: string; kind: Kind; 
   { key: "discount_pct", title: "Discount %", kind: "number", aliases: ["discount", "discountpct", "disc"] },
   { key: "rack_location", title: "Rack", kind: "text", aliases: ["rack", "racklocation", "shelf", "location"] },
   { key: "keywords", title: "Other Names", kind: "text", aliases: ["othernames", "keywords", "aliases"] },
-  { key: "active", title: "Active (Yes/No)", kind: "bool", aliases: ["active", "activeyesno", "status"] },
 ];
 
 /** Columns for the "add stock" template (a subset; ID optional). */
@@ -52,12 +51,6 @@ function parseCell(v: unknown, kind: Kind): { ok: true; value: unknown } | { ok:
   switch (kind) {
     case "text": return { ok: true, value: t.replace(/\s+/g, " ") };
     case "models": return { ok: true, value: Array.from(new Set(t.split(/[,/]/).map((m) => m.trim().toUpperCase()).filter(Boolean))) };
-    case "bool": {
-      const b = t.toLowerCase();
-      if (["yes", "y", "true", "1", "active"].includes(b)) return { ok: true, value: true };
-      if (["no", "n", "false", "0", "inactive", "retired"].includes(b)) return { ok: true, value: false };
-      return { ok: false };
-    }
     default: {
       const n = typeof v === "number" ? v : Number(t.replace(/[₹,\s]/g, ""));
       if (!Number.isFinite(n) || n < 0) return { ok: false };
@@ -114,7 +107,7 @@ export type Plan =
   | { op: "add"; rowNo: number; id: number; label: string; addQty: number; fromQty: number; changes: FieldChange[] };
 
 const EDITABLE: FieldKey[] = ["brand", "part_number", "vehicle_models", "description", "category", "min_qty",
-  "mrp", "cost_price", "discount_pct", "rack_location", "keywords", "active"];
+  "mrp", "cost_price", "discount_pct", "rack_location", "keywords"];
 const titleOf = (k: string) => STOCK_COLUMNS.find((c) => c.key === k)?.title ?? k;
 const labelOf = (i: { brand: string; description: string }) => `${i.brand} ${i.description}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
@@ -247,7 +240,6 @@ export function stockFileRows(items: ItemRecord[]): (string | number | null)[][]
   const body = items.map((i) => STOCK_COLUMNS.map((c) => {
     const v = i[c.key];
     if (c.key === "vehicle_models") return (v as string[]).join(", ");
-    if (c.key === "active") return v ? "Yes" : "No";
     return (v as string | number | null) ?? null;
   }));
   return [header, ...body];

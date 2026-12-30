@@ -3,16 +3,25 @@ import { parseSheet, planStockAdd, planStockFileUpdate, plansToOps, stockFileRow
 
 const items: ItemRecord[] = [
   { id: 18, brand: "Hero", part_number: "6301", vehicle_models: ["ALL"], description: "Front And Rear Wheel Bearing", category: "bearing",
-    qty: 3, min_qty: 2, mrp: 105, cost_price: 84, discount_pct: 20, rack_location: null, keywords: "", active: true },
+    qty: 3, min_qty: 2, mrp: 105, cost_price: 84, discount_pct: 20, rack_location: null, keywords: "" },
   { id: 22, brand: "Hero", part_number: "17681KWA940S", vehicle_models: ["ALL"], description: "Petrol Pipe", category: "fuel",
-    qty: 0, min_qty: 2, mrp: 17, cost_price: 17, discount_pct: 0, rack_location: null, keywords: "", active: true },
+    qty: 0, min_qty: 2, mrp: 17, cost_price: 17, discount_pct: 0, rack_location: null, keywords: "" },
   { id: 234, brand: "Apollo", part_number: "3.OO-18", vehicle_models: ["ALL"], description: "Tube Type R1", category: "tyre",
-    qty: 1, min_qty: 1, mrp: 1550, cost_price: 1550, discount_pct: 0, rack_location: null, keywords: "", active: true },
+    qty: 1, min_qty: 1, mrp: 1550, cost_price: 1550, discount_pct: 0, rack_location: null, keywords: "" },
   { id: 235, brand: "Apollo", part_number: "3.OO-18", vehicle_models: ["ALL"], description: "Tubeless R1", category: "tyre",
-    qty: 1, min_qty: 1, mrp: 1517, cost_price: 1517, discount_pct: 0, rack_location: null, keywords: "", active: true },
+    qty: 1, min_qty: 1, mrp: 1517, cost_price: 1517, discount_pct: 0, rack_location: null, keywords: "" },
 ];
 
 describe("parseSheet", () => {
+  it("omits stock status and ignores it in older spreadsheets", () => {
+    const rows = stockFileRows(items);
+    expect(rows[0]).not.toContain("Active (Yes/No)");
+    const old = rows.map((row, i) => [...row, i ? "No" : "Active (Yes/No)"]);
+    const { records, errors } = parseSheet(old);
+    expect(errors).toEqual([]);
+    expect(planStockFileUpdate(records, items)).toEqual({ plans: [], errors: [] });
+  });
+
   it("finds the header (any position, alias names) and types cells", () => {
     const { records, errors, columns } = parseSheet([
       ["My shop stock"],

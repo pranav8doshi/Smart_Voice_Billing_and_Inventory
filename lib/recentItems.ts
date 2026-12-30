@@ -9,7 +9,7 @@ const ITEMS_KEY = "shop.recentItems";
 const SEARCH_KEY = "shop.recentSearches";
 const MAX_ITEMS = 15;
 const MAX_SEARCHES = 10;
-const COLS = "id, brand, description, vehicle_models, part_number, mrp, qty, min_qty, active";
+const COLS = "id, brand, description, vehicle_models, part_number, mrp, qty, min_qty";
 
 function read<T>(key: string): T[] {
   try {
@@ -50,7 +50,7 @@ export async function loadRecentItems(): Promise<{ label: string; items: ItemInf
   const byIds = async (ids: number[]) => {
     if (ids.length === 0) return [];
     const { data } = await sb.from("items").select(COLS).in("id", ids);
-    const map = new Map((data ?? []).filter((r) => r.active).map((r) => [Number(r.id), asInfo(r)]));
+    const map = new Map((data ?? []).map((r) => [Number(r.id), asInfo(r)]));
     return ids.map((id) => map.get(id)).filter((x): x is ItemInfo => !!x);
   };
 
@@ -64,7 +64,7 @@ export async function loadRecentItems(): Promise<{ label: string; items: ItemInf
   if (billed.length) return { label: "From recent bills", items: billed };
 
   // 3. Parts in stock (new shop with no bills yet)
-  const { data: stock } = await sb.from("items").select(COLS).eq("active", true).gt("qty", 0)
+  const { data: stock } = await sb.from("items").select(COLS).gt("qty", 0)
     .order("updated_at", { ascending: false }).limit(MAX_ITEMS);
   return { label: "Parts in stock", items: (stock ?? []).map(asInfo) };
 }

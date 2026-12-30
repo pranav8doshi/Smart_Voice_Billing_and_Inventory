@@ -41,7 +41,7 @@ Next.js 16 (App Router, TypeScript) · Tailwind v4 · Supabase (Postgres, Auth, 
    - Turn **off** "Allow new users to sign up" under **Authentication → Sign In / Providers**.
    - Log in to the app with that email. Owners add staff logins from the profile menu under **Manage Team**. The app has no sign-up screen.
    - Locked out? See [RECOVERY.md](RECOVERY.md).
-5. **Stock**: items start at qty 0. Use **Stock → Edit stock information → Set counted qty** for a physical count. Enter a number or use − and +, then **Save all**. Use **Add received qty** only for extra units that have not already been recorded on a supplier bill.
+5. Items start at quantity 0. Use **Stock → Count & Receive Stock → Set counted qty** for a physical count. Enter a number or use − and +, then **Save all**. Use **Add received qty** only for extra units that have not already been recorded on a supplier bill.
 
 Try the AI on a recording without the database: `npm run try:audio -- my-recording.webm`.
 

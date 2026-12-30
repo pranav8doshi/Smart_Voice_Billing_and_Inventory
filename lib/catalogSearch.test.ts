@@ -26,7 +26,7 @@ it.each(["Hero Pleasure", "pleasure hero", "hero ple", "Pleasure Acc Cable Hero"
     const { search, requests } = catalog();
     expect((await search(query)).data).toEqual([{ part_number: "17920KTP305S" }]);
     expect(requests).toHaveLength(1);
-    expect(requests[0].searchParams.get("active")).toBe("eq.true");
+    expect(requests[0].searchParams.has("active")).toBe(false);
     expect(requests[0].searchParams.get("limit")).toBe("15");
   },
 );

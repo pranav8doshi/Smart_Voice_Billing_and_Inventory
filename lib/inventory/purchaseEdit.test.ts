@@ -12,6 +12,14 @@ const bill: Purchase = {
   purchase_items: [line, { ...line, id: 2, qty: 7, mrp: 80 }],
 };
 
+it("keeps deleted products in purchase history without recreating them", () => {
+  const historical = { ...bill, purchase_items: [{ ...line, item_id: null }] };
+  const lines = savedLines(historical);
+  expect(stockChanges(historical, lines).size).toBe(0);
+  expect(stockChanges(historical, []).size).toBe(0);
+  expect(correctedRow(lines[0], historical)).toEqual({history_id: 1});
+});
+
 it("prefills the editor and keeps cancelled bills read-only", () => {
   const editor = renderToStaticMarkup(createElement(EditPurchase, {
     bill: { ...bill, invoice_date: "2026-09-08" }, onSaved() {}, onDiscard() {},

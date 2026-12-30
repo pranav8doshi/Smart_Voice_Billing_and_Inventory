@@ -7,8 +7,7 @@ export async function searchCatalog(sb: SupabaseClient, query: string, signal: A
   // word before limiting the results, even when entered in reverse order.
   if (terms.length > 1) {
     const matches = sb.from("items")
-      .select("id,brand,part_number,vehicle_models,description,mrp,qty,min_qty")
-      .eq("active", true);
+      .select("id,brand,part_number,vehicle_models,description,mrp,qty,min_qty");
     for (const term of terms) {
       const literal = term.replace(/[\\%_]/g, "\\$&");
       matches.like("search_text", "%" + literal + "%");

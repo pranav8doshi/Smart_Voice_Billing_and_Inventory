@@ -17,6 +17,7 @@ export type ScannedLine = {
 };
 
 export type PurchaseLine = {
+  history_id?: number;
   key: string;
   part_number: string;
   description: string;

@@ -33,7 +33,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/sessions/[id]/p
       const [items, { data: aliasRows, error: aErr }] = await Promise.all([
         allItems((after, size) => db.from("items")
           .select("id, brand, vehicle_models, description, part_number, mrp, qty")
-          .eq("active", true)
           .gt("id", after).order("id").limit(size)),
         db.from("item_aliases")
           .select("phrase, phrase_key, item_id, confirmations, approved_by_owner, rejected")

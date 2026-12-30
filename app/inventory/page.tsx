@@ -6,16 +6,17 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { StockGrid } from "@/components/StockGrid";
+import { StockItemAction } from "@/components/StockItemAction";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { ItemForm } from "@/components/ItemForm";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { itemLabel, rupees } from "@/lib/format";
 import { normalizeText } from "@/lib/text/normalize";
 
-type Filter = "missing" | "repeated" | "all" | "low" | "out" | "retired";
+type Filter = "missing" | "repeated" | "all" | "low" | "out";
 type Row = {
   id: number; brand: string; description: string; vehicle_models: string[]; part_number: string | null;
-  mrp: number; qty: number; min_qty: number; search_text: string; active: boolean;
+  mrp: number; qty: number; min_qty: number; search_text: string;
 };
 
 /** Everyone sees available quantities; only the owner can change stock or item details. */
@@ -31,11 +32,11 @@ function DesktopStock({ isOwner }: { isOwner: boolean }) {
   return (
     <div className="space-y-3 px-6 pt-5 pb-6">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-4 text-2xl font-semibold tracking-tight text-slate-900">Stock</h1>
+        <h1 className="mr-auto text-2xl font-semibold tracking-tight text-slate-900">Stock</h1>
         {isOwner && (
           <>
             <Link href="/inventory/excel" className={link}><Icon name="table" size={18} /> Excel import / export</Link>
-            <Link href="/inventory/bulk" className={link}><Icon name="edit" size={18} /> Edit stock information</Link>
+            <Link href="/inventory/bulk" className={link}><Icon name="edit" size={18} /> Count &amp; Receive Stock</Link>
           </>
         )}
       </div>
@@ -51,26 +52,24 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
   const [adding, setAdding] = useState(false);
   const [reload, setReload] = useState(0);
 
-  const { rows, failed } = useStockRows(reload, true);
+  const { rows, failed } = useStockRows(reload);
 
-  const active = (rows ?? []).filter((r) => r.active);
-  const issues = partNumberIssues(active);
+  const stock = rows ?? [];
+  const issues = partNumberIssues(stock);
   const terms = normalizeText(q).split(" ").filter(Boolean);
-  const visible = (filter === "retired" ? (rows ?? []).filter((r) => !r.active) : active).filter((r) => {
+  const visible = stock.filter((r) => {
     if ((filter === "missing" || filter === "repeated") && !issues[filter].has(r.id)) return false;
     if (filter === "out" && r.qty > 0) return false;
     if (filter === "low" && !(r.qty > 0 && r.qty < r.min_qty)) return false;
     return terms.every((t) => r.search_text.includes(t));
   });
   const counts = {
-    out: active.filter((r) => r.qty <= 0).length,
-    low: active.filter((r) => r.qty > 0 && r.qty < r.min_qty).length,
-    retired: (rows ?? []).length - active.length,
+    out: stock.filter((r) => r.qty <= 0).length,
+    low: stock.filter((r) => r.qty > 0 && r.qty < r.min_qty).length,
   };
   const tabs: [Filter, string][] = [
-    ["all", `All (${active.length})`], ["low", `Low (${counts.low})`], ["out", `Out (${counts.out})`],
+    ["all", `All (${stock.length})`], ["low", `Low (${counts.low})`], ["out", `Out (${counts.out})`],
     ...(isOwner ? [["missing", `No part no. (${issues.missing.size})`], ["repeated", `Shared no. (${issues.repeated.size})`]] as [Filter,string][] : []),
-    ...(isOwner ? [["retired", `Retired (${counts.retired})`] as [Filter, string]] : []),
   ];
   const done = () => {
     setEditing(null);
@@ -86,7 +85,7 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
           <div className="space-y-2">
             <button className="btn-primary w-full" onClick={() => setAdding(true)}>＋ Add new item</button>
             <div className="grid grid-cols-2 gap-2">
-              <Link href="/inventory/bulk" className="btn-secondary !px-3 text-sm"><Icon name="edit" size={18} /> Edit stock information</Link>
+              <Link href="/inventory/bulk" className="btn-secondary !px-3 text-sm"><Icon name="edit" size={18} /> Count &amp; Receive Stock</Link>
               <Link href="/inventory/excel" className="btn-secondary !px-3 text-sm"><Icon name="table" size={18} /> Excel import / export</Link>
             </div>
           </div>
@@ -101,7 +100,7 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
           ))}
         </div>
         <p className="text-xs text-slate-500">
-          {isOwner ? "Tap an item to change its stock or edit all its details." : "Available quantity of each part (view only)."}
+          {isOwner ? "Tap an item to edit stock, change details or permanently delete it." : "Available quantity of each part (view only)."}
         </p>
         {failed ? (
           <p role="alert">Could not load stock. <button className="underline" onClick={() => setReload(n => n + 1)}>Retry</button></p>
@@ -122,9 +121,9 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
                 return (
                   <li key={r.id}>
                     <button type="button" disabled={!isOwner} onClick={() => setEditing(r)}
-                      className={`flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left disabled:cursor-default ${isOwner ? "active:bg-emerald-50" : ""} ${r.active ? "" : "opacity-50"}`}>
+                      className={`flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left disabled:cursor-default ${isOwner ? "active:bg-emerald-50" : ""}`}>
                       <div className="min-w-0 flex-1">
-                        <p className={`line-clamp-2 text-sm leading-snug ${r.active ? "" : "line-through"}`}>
+                        <p className="line-clamp-2 text-sm leading-snug">
                           <span className="font-semibold">{r.brand}</span> {r.description}
                         </p>
                         {sub && <p className="truncate text-xs text-slate-500">{sub}</p>}
@@ -215,6 +214,8 @@ function StockForm({ item, onClose, onSaved }: { item: Row; onClose: () => void;
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-500">Current stock: <b className="text-lg text-slate-900">{item.qty}</b></p>
+      <StockItemAction item={item} disabled={busy} setBusy={setBusy} onError={setErr} onSaved={onSaved} />
+      {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       <div className="grid grid-cols-2 gap-2">
         <button onClick={() => setMode("purchase")} className={tab(mode === "purchase")}>Received (+ add)</button>
         <button onClick={() => setMode("adjust")} className={tab(mode === "adjust")}>Set counted qty</button>
@@ -223,7 +224,6 @@ function StockForm({ item, onClose, onSaved }: { item: Row; onClose: () => void;
         placeholder={mode === "purchase" ? "How many arrived?" : "How many on the shelf?"}
         value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />
       <input className="input" placeholder="Note (supplier, reason…)" value={note} onChange={(e) => setNote(e.target.value)} />
-      {err && <p className="text-sm text-red-700">{err}</p>}
       <div className="flex gap-2">
         <button className="btn-secondary flex-1" onClick={onClose}>Cancel</button>
         <button className="btn-primary flex-1" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save stock"}</button>

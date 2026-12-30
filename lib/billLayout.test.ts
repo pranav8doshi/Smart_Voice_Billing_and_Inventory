@@ -12,6 +12,14 @@ function sample(count: number): Bill {
 }
 const measure = (text: string, size: number) => text.length * size * 0.55;
 
+it("prints the saved model and exact discount even when the net price was rounded", () => {
+  const bill = sample(1);
+  Object.assign(bill.bill_items[0], { model_text: "Shine", mrp: 1, discount_pct: 12.5, unit_price: 0.88, line_total: 0.88 });
+  const text = billLayout(bill, measure)[0].labels.map(l => l.text);
+  expect(text).toContain("SHINE");
+  expect(text).toContain("12.50");
+});
+
 it.each(["cash", "upi", "credit"])("omits %s from customer bills while preserving amounts", payment_mode => {
   const bill = { ...sample(1), payment_mode, customer_name: null, received: 50 };
   const labels = billLayout(bill, measure)[0].labels.map(l => l.text);

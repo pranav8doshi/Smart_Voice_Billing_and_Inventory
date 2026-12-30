@@ -8,6 +8,7 @@ import { itemLabel } from "@/lib/format";
 import { normalizeText } from "@/lib/text/normalize";
 import { buildChanges, type BulkEdit } from "@/lib/inventory/bulk";
 import { ItemForm } from "@/components/ItemForm";
+import { StockItemAction } from "@/components/StockItemAction";
 
 type Mode = "count" | "add";
 type Filter = "all" | "low" | "out" | "edited";
@@ -35,7 +36,7 @@ function BulkEditor() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [detailsFor, setDetailsFor] = useState<number | null>(null);
 
-  const { rows, failed } = useStockRows(reload);
+  const { rows, failed, removeRow } = useStockRows(reload);
 
   const byId = useMemo(() => new Map((rows ?? []).map((r) => [r.id, r])), [rows]);
   const changes = useMemo(() => buildChanges(edits, byId), [edits, byId]);
@@ -92,7 +93,7 @@ function BulkEditor() {
   return (
     <div className="pb-44">
       <div className="flex items-center justify-between px-4 pt-5 pb-3">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Edit stock information</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Count &amp; Receive Stock</h1>
         <Link href="/inventory" className="text-sm text-slate-500 underline">Done</Link>
       </div>
 
@@ -149,7 +150,7 @@ function BulkEditor() {
                       aria-label={`Decrease count for ${itemLabel(r)}`} disabled={busy || !Number.isInteger(current) || current <= 0}
                       onClick={() => step(-1)}>−</button>}
                     <input
-                      className="input !min-h-11 !w-20 shrink-0 !px-2 text-center"
+                      className="input !min-h-11 !w-20 max-[360px]:!w-14 shrink-0 !px-2 text-center"
                       inputMode="numeric"
                       enterKeyHint="next"
                       placeholder={mode === "count" ? String(r.qty) : "+0"}
@@ -162,9 +163,22 @@ function BulkEditor() {
                     {mode === "count" && <button className="stepper !size-11 shrink-0"
                       aria-label={`Increase count for ${itemLabel(r)}`} disabled={busy || !Number.isInteger(current) || current >= 2_147_483_647}
                       onClick={() => step(1)}>+</button>}
-                    <button className="ml-auto h-11 w-11 shrink-0 rounded-xl border border-slate-300 text-lg active:bg-slate-100"
-                      aria-label={`Edit all details of ${r.brand} ${r.description}`} title="Edit all details"
-                      onClick={() => setDetailsFor(r.id)}>✎</button>
+                    <div className="ml-auto flex shrink-0 gap-2">
+                      <button className="size-11 rounded-xl border border-slate-300 text-lg active:bg-slate-100"
+                        aria-label={`Edit all details of ${r.brand} ${r.description}`} title="Edit all details"
+                        disabled={busy} onClick={() => setDetailsFor(r.id)}>✎</button>
+                      <StockItemAction item={r} iconOnly disabled={busy} setBusy={setBusy}
+                        onError={text => setMsg({ ok: false, text })}
+                        onSaved={() => {
+                          removeRow(r.id);
+                          setEdits(prev => {
+                            const next = new Map(prev);
+                            next.delete(r.id);
+                            return next;
+                          });
+                          setMsg({ ok: true, text: `${itemLabel(r)} permanently deleted.` });
+                        }} />
+                    </div>
                   </div>
                   {showExtra && (
                     <div className="mt-2 flex gap-3 text-xs text-slate-600">

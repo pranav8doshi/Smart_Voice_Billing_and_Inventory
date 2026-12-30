@@ -1,11 +1,12 @@
 import { balanceLabel, paymentSummary } from "./payments";
+import { discountFor } from "./billEdit";
 import { SHOP_ADDRESS, SHOP_NAME, SHOP_PHONE, SHOP_TAGLINE } from "./config";
 
 type Line = {
-  item_id?: number;
+  item_id?: number | null; model_text?: string | null;
   id: number; description: string; qty: number; unit_price: number; line_total: number;
-  part_number?: string | null; mrp?: number | null;
-  items: { part_number: string | null; mrp: number | null; vehicle_models: string[] | null } | null;
+  part_number?: string | null; mrp?: number | null; discount_pct?: number | null;
+  items: { brand?: string; qty?: number; part_number: string | null; mrp: number | null; vehicle_models: string[] | null } | null;
 };
 export type Bill = {
   revision?: number; customer_id?: number | null;
@@ -51,13 +52,13 @@ export function wrap(value: string, width: number, measure: Measure, size = 10, 
 // Coordinates are in points. The same sheets drive preview, print and file sharing.
 export function billLayout(bill: Bill, measure: Measure): Sheet[] {
   const lines = bill.bill_items.map((l) => {
-    const mrp = Number(l.mrp ?? l.items?.mrp ?? 0) || null;
+    const mrp = l.mrp ?? l.items?.mrp ?? null;
     const rate = Number(l.unit_price);
-    const disc = mrp && rate < mrp ? Math.round((1 - rate / mrp) * 10000) / 100 : 0;
+    const disc = l.discount_pct ?? discountFor(mrp ?? 0, rate);
     return {
       ...l,
       partCode: l.part_number ?? l.items?.part_number ?? "",
-      model: l.items?.vehicle_models?.join(", ") ?? "",
+      model: l.model_text ?? l.items?.vehicle_models?.join(", ") ?? "",
       mrpShown: mrp ?? rate,
       disc,
       amount: Number(l.line_total),
