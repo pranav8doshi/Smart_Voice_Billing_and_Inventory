@@ -74,6 +74,10 @@ export function AppHeader() {
               <Icon name="users" size={18} /> Manage Team
             </Link>
           )}
+          <Link href="/security" onClick={e => e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
+              className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-slate-100">
+            <Icon name="shield" size={18} /> Security
+          </Link>
           {logoutError && <p role="alert" className="px-3 py-2 text-sm text-red-800">
             Logout could not be confirmed. Keep this device secure, reconnect and retry.
           </p>}

@@ -14,6 +14,7 @@ const LINKS: NavLink[] = [
   { href: "/suppliers", label: "Suppliers", icon: "inbox", owner: true },
   { href: "/inventory/purchases", label: "Supplier Bills", icon: "receipt", owner: true },
   { href: "/dashboard", label: "Dashboard", icon: "chart", owner: true },
+  { href: "/security", label: "Security", icon: "shield", owner: false },
 ];
 
 function isActive(path: string, href: string) {
@@ -52,7 +53,7 @@ function SidebarLinks() {
 export function Nav() {
   const { profile } = useAuth();
   const path = usePathname();
-  const links = LINKS.filter(l => l.href !== "/inventory/purchases" && (!l.owner || profile.role === "owner"));
+  const links = LINKS.filter(l => l.href !== "/security" && l.href !== "/inventory/purchases" && (!l.owner || profile.role === "owner"));
 
   return (
     <>

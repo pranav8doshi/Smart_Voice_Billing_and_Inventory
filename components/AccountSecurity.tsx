@@ -9,7 +9,7 @@ import { clearFailures, recentFailures } from "@/lib/loginWarnings";
 type Device = { browser: string | null; started: string; current_device: boolean };
 type Setup = { id: string; qr: string; secret: string };
 
-export function AccountSecurity({enrollmentOnly=false}:{enrollmentOnly?:boolean}) {
+export function AccountSecurity({enrollmentOnly=false,staff=false}:{enrollmentOnly?:boolean;staff?:boolean}) {
   const [devices, setDevices] = useState<Device[]>([]);
   const [factor, setFactor] = useState<string | null>();
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -18,24 +18,24 @@ export function AccountSecurity({enrollmentOnly=false}:{enrollmentOnly?:boolean}
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [failures, setFailures] = useState<number[]>([]);
-  const [backup,setBackup]=useState<{verified:string;tables:number;rows:number}|null>();
 
   useEffect(() => {
     let alive = true;
     const sb = supabaseBrowser();
-    sb.rpc("backup_status").then(({data,error})=>{if(alive)setBackup(error?null:data);});
     async function load() {
       const [sessions, factors] = await Promise.all([sb.rpc("my_devices"), sb.auth.mfa.listFactors()]);
       if (sessions.error || factors.error) throw new Error();
       if (!alive) return;
-      try { setFailures(recentFailures(localStorage)); } catch { /* Private browsing. */ }
+      if(!staff && !enrollmentOnly) {
+        try { setFailures(recentFailures(localStorage)); } catch { /* Private browsing. */ }
+      }
       setDevices(sessions.data ?? []);
       setFactor(factors.data.totp[0]?.id ?? null);
       setFailed(false);
     }
     load().catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, [refresh]);
+  }, [refresh,staff,enrollmentOnly]);
 
   function reload() {
     setRefresh(n => n + 1);
@@ -88,8 +88,6 @@ export function AccountSecurity({enrollmentOnly=false}:{enrollmentOnly?:boolean}
   const others = devices.filter(d => !d.current_device);
   return <section className="card space-y-3 text-sm">
     <h2 className="text-base font-semibold">My account security</h2>
-    {!enrollmentOnly && (backup && backup.verified ? <p>Latest verified database backup · {dateTime(backup.verified)} · {backup.tables} tables · {backup.rows} rows</p>
-      : backup===null && <p role="alert">Verified database backup unavailable. Check the backup job.</p>)}
     {failures.length > 0 && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-950">
       Failed login attempts in this browser over the last 24 hours ({failures.length}{failures.length === 50 && "+"}).
       Last attempt {dateTime(new Date(failures[failures.length - 1]).toISOString())}.{" "}
@@ -105,7 +103,7 @@ export function AccountSecurity({enrollmentOnly=false}:{enrollmentOnly?:boolean}
           <details><summary>Manual setup key</summary><code className="break-all">{setup.secret}</code></details>
           <AuthenticatorCode factorId={setup.id} onVerified={() => { setSetup(null); if(enrollmentOnly) window.location.reload(); else {setMessage("Two-step login enabled."); reload();} }} />
           <button className="btn-secondary" disabled={busy} onClick={() => action("cancel")}>Cancel setup</button>
-        </div> : factor ? <p>Two-step login is required for owners.</p> :
+        </div> : factor ? <p>{staff?"Two-step login is enabled.":"Two-step login is required for owners."}</p> :
           <button className="btn-secondary" disabled={busy} onClick={() => action("start")}>Set up two-step login</button>}
         {!enrollmentOnly && <details>
           <summary className="cursor-pointer font-medium">My sessions ({devices.length})</summary>

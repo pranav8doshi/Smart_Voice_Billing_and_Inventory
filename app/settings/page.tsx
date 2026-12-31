@@ -4,8 +4,7 @@ import { dateTime, formatDate } from "@/lib/format";
 import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
-import { AccountSecurity } from "@/components/AccountSecurity";
-import { SecurityAlerts } from "@/components/SecurityAlerts";
+import Link from "next/link";
 import { useAuth } from "@/components/AuthProvider";
 import { apiFetch } from "@/lib/supabase/browser";
 
@@ -25,10 +24,11 @@ export default function SettingsPage() {
   return (
     <OwnerOnly>
       <div className="space-y-4 px-4 pb-6">
-        <h1 className="page-title !px-0">Manage Team</h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="page-title !px-0">Manage Team</h1>
+          <Link href="/security" className="btn-secondary">Security</Link>
+        </div>
         <Users />
-        <AccountSecurity />
-        <SecurityAlerts history />
       </div>
     </OwnerOnly>
   );

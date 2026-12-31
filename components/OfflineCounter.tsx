@@ -17,6 +17,8 @@ function Counter({user}:{user:string}) {
   const prefix="shop-receipt:"+user+":";
   const [catalog,setCatalog]=useState<Stock[]>([]);
   const [pending,setPending]=useState<Receipt[]>([]);
+  const [unreadable,setUnreadable]=useState<string[]>([]);
+  const [migrationFailed,setMigrationFailed]=useState(false);
   const [cart,setCart]=useState<Stock[]>([]);
   const [payment,setPayment]=useState<"cash"|"upi">("cash");
   const [online,setOnline]=useState(true);
@@ -30,6 +32,7 @@ function Counter({user}:{user:string}) {
     if(syncing.current)return;
     syncing.current=true;
     setBusy(true);
+    let loaded=false;
     try{
       setOnline(navigator.onLine);
       if(!key.current){
@@ -38,7 +41,10 @@ function Counter({user}:{user:string}) {
         if(result.error)throw result.error;
         key.current=await importReceiptKey(user,result.data);
       }
-      const queue=await readPending(key.current,user,localStorage);
+      const {receipts:queue,unreadable,migrationFailed}=await readPending(key.current,user,localStorage);
+      setUnreadable(unreadable);
+      setMigrationFailed(migrationFailed);
+      loaded=true;
       setPending(queue);
       if(!navigator.onLine)return;
       setError("");
@@ -55,7 +61,10 @@ function Counter({user}:{user:string}) {
         setMsg("Synced "+receipt.request_id.slice(0,8)+". See Past Bills for the final invoice.");
       }
       setCatalog(await tool<Stock[]>("catalog"));
-    }catch{setCatalog([]);setError("Could not refresh. Check browser storage and your connection, then retry. Do not clear pending receipts.");}
+    }catch{
+      if(!loaded)setCatalog([]);
+      setError("Could not refresh. Check browser storage and your connection, then retry. Do not clear pending receipts.");
+    }
     finally{syncing.current=false;setBusy(false);}
   },[prefix,user]);
   useEffect(()=>{
@@ -95,7 +104,7 @@ function Counter({user}:{user:string}) {
     setCart(line?cart.map(r=>r.id===item.id?{...r,qty}:r).filter(r=>r.qty>0):[...cart,{...item,qty}]);
   }
   async function save(){
-    if(!cart.length||busy||syncing.current||!catalog.length||!key.current)return;
+    if(!cart.length||busy||syncing.current||!catalog.length||!key.current||unreadable.length)return;
     if(cart.some(r=>catalog.find(i=>i.id===r.id)?.mrp!==r.mrp))return setMsg("Price changed. Remove and re-add the affected part.");
     if(cart.some(r=>r.qty>available(r.id)))return setMsg("Stock changed. Please check quantities.");
     const receipt:Receipt={request_id:crypto.randomUUID(),operator:user,payment_mode:payment,
@@ -114,9 +123,9 @@ function Counter({user}:{user:string}) {
     void refresh();
   }
   return <>
-    {(!online||pending.length>0||cart.length>0||error) && <button onClick={()=>dialog.current?.showModal()}
+    {(!online||pending.length>0||unreadable.length>0||cart.length>0||error) && <button onClick={()=>dialog.current?.showModal()}
       className="fixed bottom-20 right-3 z-20 rounded-full bg-amber-200 px-4 py-2 text-sm font-semibold text-amber-950 shadow-lg md:bottom-4 print:hidden">
-      {online?"Counter":"Offline billing"} · {pending.length} pending</button>}
+      {online?"Counter":"Offline billing"} · {pending.length+unreadable.length} pending</button>}
     <dialog ref={dialog} className="m-auto max-h-[94dvh] w-[min(96vw,42rem)] space-y-3 overflow-auto rounded-xl p-4 text-sm backdrop:bg-slate-950/50">
       <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Quick counter · {online?"Online":"Offline"}</h2>
         <button className="btn-secondary" onClick={()=>dialog.current?.close()}>Close</button></div>
@@ -124,6 +133,15 @@ function Counter({user}:{user:string}) {
       {msg && <p role="status" className="text-emerald-800">{msg}</p>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <button className="btn-secondary" disabled={busy} onClick={refresh}>{busy?"Checking…":"Refresh stock & sync"} · {pending.length} pending</button>
+      {migrationFailed && pending.length>0 && <p role="alert">An older receipt could not be encrypted. Reconnect to sync it or free storage and retry.</p>}
+      {unreadable.map(id=><div key={id} role="alert" className="rounded-lg bg-red-50 p-3">
+        Receipt {id.slice(0,8)} could not be opened. Billing is paused. Reconnect and retry before reconciling this sale with the owner.
+        <button disabled={busy} className="block min-h-12 underline" onClick={()=>{
+          if(confirm("Only remove after reconciling this sale. Permanently delete this unreadable receipt from this device?")){
+            localStorage.removeItem(prefix+id);setCatalog([]);void refresh();
+          }
+        }}>Remove reconciled receipt</button>
+      </div>)}
       {pending.map(r=><details className="rounded-lg bg-amber-50 p-2" key={r.request_id}>
         <summary>Pending {r.request_id.slice(0,8)} · {r.bill_date} · {r.payment_mode} · {rupees(r.received)}</summary>
         {r.lines.map(l=><p key={l.item_id}>{catalog.find(i=>i.id===l.item_id)?.description??"#"+l.item_id} · {l.qty} × {rupees(l.unit_price)}</p>)}
@@ -142,7 +160,7 @@ function Counter({user}:{user:string}) {
           <button className="btn-secondary" onClick={()=>adjust(r,1)}>+</button></div></div>)}
       <div className="flex gap-2">
         <select aria-label="Paid by" className="input !w-auto" value={payment} onChange={e=>setPayment(e.target.value==="cash"?"cash":"upi")}><option value="cash">Cash</option><option value="upi">UPI</option></select>
-        <button className="btn-primary flex-1" disabled={!cart.length||busy||!catalog.length} onClick={save}>Save paid bill · {rupees(total)}</button>
+        <button className="btn-primary flex-1" disabled={!cart.length||busy||!catalog.length||unreadable.length>0} onClick={save}>Save paid bill · {rupees(total)}</button>
       </div>
     </dialog>
   </>;

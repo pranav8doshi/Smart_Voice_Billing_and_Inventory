@@ -6,6 +6,8 @@ import { StockFinder } from "./StockFinder";
 import { OfflineCounter } from "./OfflineCounter";
 import { AccountSecurity } from "./AccountSecurity";
 import { AppHeader } from "./AppHeader";
+import SecurityPage from "@/app/security/page";
+import { SecurityAlerts } from "./SecurityAlerts";
 import { webcrypto } from "node:crypto";
 
 const { rpc, signOut, mfa } = vi.hoisted(() => ({
@@ -128,6 +130,58 @@ it("does not reset a factor verified from another tab during setup", async () =>
   expect(mfa.enroll).not.toHaveBeenCalled();
   expect(button("Turn off two-step")).toBeUndefined();
   expect(document.body.textContent).toContain("required for owners");
+});
+
+it("recovers from failed security checks and displays only verified results",async()=>{
+  rpc.mockRejectedValueOnce(new Error("offline"));
+  await mount(<SecurityAlerts history/>);
+  expect(document.body.textContent).toContain("Security check unavailable");
+  expect(document.body.textContent).not.toContain("No recent");
+  rpc.mockResolvedValueOnce({data:[]}).mockResolvedValueOnce({data:{verified:"2020-01-01"}});
+  await act(async()=>{document.dispatchEvent(new Event("visibilitychange"));});
+  expect(document.body.textContent).toContain("Backup overdue");
+  const now=new Date().toISOString();
+  rpc.mockResolvedValueOnce({data:[{occurred:now}]}).mockResolvedValueOnce({data:{verified:now}});
+  await mount(<SecurityAlerts/>);
+  await act(async()=>{window.dispatchEvent(new Event("online"));});
+  expect(document.querySelector("a")?.getAttribute("href")).toBe("/security#security-events");
+  await mount(null);
+  rpc.mockClear();
+  await act(async()=>{window.dispatchEvent(new Event("online"));});
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it("keeps an unsold snapshot after a lost connection and retries a failed write only once",async()=>{
+  await mount(<OfflineCounter/>);
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10));});
+  rpc.mockRejectedValueOnce(new Error("offline"));
+  await click("Refresh stock");
+  await click("Belt");
+  const write=vi.spyOn(Storage.prototype,"setItem").mockImplementationOnce(()=>{throw new Error("full");});
+  try{
+    await act(async()=>{
+      button("Save paid").click();
+      button("Save paid").click();
+      await vi.waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+    });
+    expect(document.body.textContent).toContain("Could not save");
+    expect(button("Save paid").disabled).toBe(false);
+    await act(async()=>{
+      button("Save paid").click();
+      await vi.waitFor(()=>expect(rpc).toHaveBeenCalledWith("sync_receipt",expect.anything()));
+    });
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(localStorage.length).toBe(1);
+  }finally{write.mockRestore();}
+});
+
+it("shows staff only personal security controls and skips owner data requests", async () => {
+  mfa.listFactors.mockResolvedValue({ data:{totp:[],all:[]} });
+  await mount(<SecurityPage />);
+  expect(document.body.textContent).toContain("Test Staff");
+  expect(document.body.textContent).toContain("My sessions");
+  expect(document.body.textContent).not.toContain("Database backups");
+  expect(rpc.mock.calls.map(([name])=>name)).toEqual(["my_devices"]);
 });
 
 it("keeps logout available after a network failure", async () => {

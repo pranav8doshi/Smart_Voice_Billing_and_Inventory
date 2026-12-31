@@ -165,6 +165,8 @@ describe("migration + RPCs", () => {
       await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ session_id: OWNER, aal: "aal2" })]);
       expect((await db.query("select public.is_owner()")).rows).toEqual([{ is_owner: true }]);
       await as(STAFF);
+      expect((await db.query("select current_device from public.my_devices()")).rows).toEqual([{current_device:true}]);
+      await as(STRANGER);
       expect((await db.query("select * from public.my_devices()")).rows).toHaveLength(0);
     } finally {
       await db.exec("rollback");
