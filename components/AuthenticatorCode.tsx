@@ -3,7 +3,8 @@ import { useId, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { recordFailure } from "@/lib/loginWarnings";
 
-export function AuthenticatorCode({ factorId, onVerified, onChecking, disabled=false }: {
+export function AuthenticatorCode({ factorId, onVerified, onChecking, disabled=false, client }: {
+  client?:ReturnType<typeof supabaseBrowser>;
   factorId: string; onVerified?: () => void; onChecking?:(value:boolean)=>void; disabled?:boolean;
 }) {
   const id=useId();
@@ -18,7 +19,7 @@ export function AuthenticatorCode({ factorId, onVerified, onChecking, disabled=f
     onChecking?.(true);
     setMessage("");
     try {
-      const { error } = await supabaseBrowser().auth.mfa.challengeAndVerify({ factorId, code });
+      const { error } = await (client??supabaseBrowser()).auth.mfa.challengeAndVerify({ factorId, code });
       if (!onVerified && error && (error.status === 422 || error.status === 429 || error.code === "mfa_verification_failed")) recordFailure();
       if (error) setMessage(error.status === 429 ? "Too many attempts. Wait and retry." : "That code didn’t work. Wait for the next code and try again.");
       else onVerified?.();

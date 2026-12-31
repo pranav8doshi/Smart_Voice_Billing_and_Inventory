@@ -4,6 +4,7 @@ import { AccountSecurity } from "@/components/AccountSecurity";
 import { SecurityAlerts } from "@/components/SecurityAlerts";
 import { useAuth } from "@/components/AuthProvider";
 import { Icon } from "@/components/Icon";
+import { PasswordForm } from "@/components/PasswordControls";
 
 export default function SecurityPage(){
   const {profile}=useAuth();
@@ -16,6 +17,7 @@ export default function SecurityPage(){
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <AccountSecurity key={profile.user_id} staff={!owner} />
+        <PasswordForm key={"password-"+profile.user_id} userId={profile.user_id}/>
         <section className="card space-y-2 text-sm">
           <h2 className="font-semibold text-base">Offline receipts</h2>
           <p>New pending bills are encrypted on this device. Only the original operator can sync them. Synced receipts are removed automatically.</p>

@@ -31,10 +31,32 @@ export function supabaseBrowser(): SupabaseClient {
     // Publishable key (sb_publishable_…); legacy anon key still accepted until Supabase retires it.
     const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !key) throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
-    client = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true },
+    client = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl:false },
       global: {fetch: (input,init)=>boundedFetch(input,init,90000)} });
   }
   return client;
+}
+
+// Only the PKCE verifier crosses tabs. Neither recovery nor password confirmation
+// may replace the shop login, even if a different operator is already signed in.
+export function passwordClient(recovery:boolean) {
+  const memory=new Map<string,string>();
+  const storage={
+    getItem:(k:string)=>k.endsWith("-code-verifier")?localStorage.getItem(k):memory.get(k)??null,
+    setItem:(k:string,v:string)=>{
+      if(k.endsWith("-code-verifier"))localStorage.setItem(k,v);
+      else memory.set(k,v);
+    },
+    removeItem:(k:string)=>{
+      if(k.endsWith("-code-verifier"))localStorage.removeItem(k);
+      else memory.delete(k);
+    },
+  };
+  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY??process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!,
+    {auth:{flowType:"pkce",storageKey:recovery?"shop-recovery":"shop-confirm",storage,
+      persistSession:recovery,autoRefreshToken:false,detectSessionInUrl:false},
+      global:{fetch:boundedFetch}});
 }
 
 /** fetch() to our API routes with the user's access token attached. */

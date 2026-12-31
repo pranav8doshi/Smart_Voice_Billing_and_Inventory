@@ -6,6 +6,7 @@ import { Icon, Logo } from "./Icon";
 import { APP_NAME, SHOP_NAME } from "@/lib/config";
 import { AuthenticatorCode } from "./AuthenticatorCode";
 import { AccountSecurity } from "./AccountSecurity";
+import { ForgotPassword, ResetPassword, type RecoveryLink } from "./PasswordControls";
 import { recordFailure } from "@/lib/loginWarnings";
 import { clearRecentItems } from "@/lib/recentItems";
 
@@ -21,6 +22,26 @@ export function useAuth(): AuthState {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const [recovery,setRecovery]=useState<RecoveryLink|null>();
+  useEffect(()=>{
+    const url=new URL(window.location.href);
+    const hash=new URLSearchParams(url.hash.slice(1));
+    const callback=url.pathname==="/" && (url.searchParams.has("code")||url.searchParams.has("error")||hash.has("error")||hash.get("type")==="recovery");
+    const link=callback?{code:url.searchParams.get("code")??"",flowId:url.searchParams.get("sb_flow_id")??undefined}:null;
+    let active=true;
+    queueMicrotask(()=>{
+      if(!active)return;
+      if(callback)window.history.replaceState(window.history.state,"","/");
+      setRecovery(link);
+    });
+    return ()=>{active=false;};
+  },[]);
+  if(recovery===undefined)return <FullScreen>Loading…</FullScreen>;
+  if(recovery)return <FullScreen><ResetPassword link={recovery}/></FullScreen>;
+  return <ShopSession>{children}</ShopSession>;
+}
+
+function ShopSession({children}:{children:ReactNode}) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [challenge, setChallenge] = useState<{ userId: string; id: string } | null>(null);
@@ -191,6 +212,8 @@ function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [showPw, setShowPw] = useState(false);
+  const [forgot,setForgot]=useState(false);
+  if(forgot)return <FullScreen><ForgotPassword email={email} back={()=>setForgot(false)}/></FullScreen>;
 
   // Log in only. Owners are set up in Supabase; staff logins are created by an owner in Manage Team.
   async function submit(e: React.FormEvent) {
@@ -241,6 +264,8 @@ function LoginForm() {
             <button className="btn-primary w-full" disabled={busy}>
               {busy ? "Logging in…" : <>Log in <Icon name="arrowRight" size={18} /></>}
             </button>
+            <button type="button" className="min-h-12 w-full text-sm font-semibold text-emerald-800 underline underline-offset-4"
+              disabled={busy} onClick={()=>{setPassword("");setMsg(null);setShowPw(false);setForgot(true);}}>Forgot password?</button>
           </div>
           <p className="text-center text-sm text-slate-500">No login? Ask the shop owner to add you in Manage Team.</p>
         </form>
