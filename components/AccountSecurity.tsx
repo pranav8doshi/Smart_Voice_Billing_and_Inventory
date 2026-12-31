@@ -9,7 +9,7 @@ import { clearFailures, recentFailures } from "@/lib/loginWarnings";
 type Device = { browser: string | null; started: string; current_device: boolean };
 type Setup = { id: string; qr: string; secret: string };
 
-export function AccountSecurity() {
+export function AccountSecurity({enrollmentOnly=false}:{enrollmentOnly?:boolean}) {
   const [devices, setDevices] = useState<Device[]>([]);
   const [factor, setFactor] = useState<string | null>();
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -41,9 +41,8 @@ export function AccountSecurity() {
     setRefresh(n => n + 1);
   }
 
-  async function action(kind: "start" | "cancel" | "remove" | "logout") {
+  async function action(kind: "start" | "cancel" | "logout") {
     if (busy) return;
-    if (kind === "remove" && !confirm("Turn off two-step login for your account?")) return;
     if (kind === "logout" && !confirm("Sign out all other devices using your login?")) return;
     setBusy(true);
     setMessage("");
@@ -72,17 +71,11 @@ export function AccountSecurity() {
         setMessage("Other devices signed out.");
         reload();
       } else {
-        const factorId = kind === "cancel" ? setup?.id : factor;
+        const factorId = setup?.id;
         if (!factorId) return;
         const { error } = await auth.mfa.unenroll({ factorId });
         if (error) throw error;
         setSetup(null);
-        if (kind === "remove") {
-          const result = await auth.refreshSession();
-          if (result.error) {
-            setMessage("Two-step login was removed. Sign in again to refresh your session.");
-          }
-        }
         reload();
       }
     } catch {
@@ -95,8 +88,8 @@ export function AccountSecurity() {
   const others = devices.filter(d => !d.current_device);
   return <section className="card space-y-3 text-sm">
     <h2 className="text-base font-semibold">My account security</h2>
-    {backup && backup.verified ? <p>Latest verified database backup · {dateTime(backup.verified)} · {backup.tables} tables · {backup.rows} rows</p>
-      : backup===null && <p role="alert">Verified database backup unavailable. Check the backup job.</p>}
+    {!enrollmentOnly && (backup && backup.verified ? <p>Latest verified database backup · {dateTime(backup.verified)} · {backup.tables} tables · {backup.rows} rows</p>
+      : backup===null && <p role="alert">Verified database backup unavailable. Check the backup job.</p>)}
     {failures.length > 0 && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-950">
       Failed login attempts in this browser over the last 24 hours ({failures.length}{failures.length === 50 && "+"}).
       Last attempt {dateTime(new Date(failures[failures.length - 1]).toISOString())}.{" "}
@@ -110,12 +103,11 @@ export function AccountSecurity() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={setup.qr} width={200} height={200} alt="Authenticator setup QR code" />
           <details><summary>Manual setup key</summary><code className="break-all">{setup.secret}</code></details>
-          <AuthenticatorCode factorId={setup.id} onVerified={() => { setSetup(null); setMessage("Two-step login enabled."); reload(); }} />
+          <AuthenticatorCode factorId={setup.id} onVerified={() => { setSetup(null); if(enrollmentOnly) window.location.reload(); else {setMessage("Two-step login enabled."); reload();} }} />
           <button className="btn-secondary" disabled={busy} onClick={() => action("cancel")}>Cancel setup</button>
-        </div> : <button className="btn-secondary" disabled={busy} onClick={() => action(factor ? "remove" : "start")}>
-          {factor ? "Turn off two-step login" : "Set up two-step login"}
-        </button>}
-        <details>
+        </div> : factor ? <p>Two-step login is required for owners.</p> :
+          <button className="btn-secondary" disabled={busy} onClick={() => action("start")}>Set up two-step login</button>}
+        {!enrollmentOnly && <details>
           <summary className="cursor-pointer font-medium">My sessions ({devices.length})</summary>
           <ul className="divide-y divide-slate-100">
             {devices.map((d, i) => <li key={i} className="py-2">
@@ -123,7 +115,7 @@ export function AccountSecurity() {
               <p className="break-words text-xs text-slate-600">{d.browser || "Unknown browser"}</p>
             </li>)}
           </ul>
-        </details>
+        </details>}
         {others.length > 0 && <div className="space-y-2">
           <p className="text-amber-800">Your account has {others.length} other session(s). Check the list for unfamiliar logins.</p>
           <button className="btn-secondary" disabled={busy} onClick={() => action("logout")}>Sign out other devices</button>

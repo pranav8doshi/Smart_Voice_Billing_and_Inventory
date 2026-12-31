@@ -5,6 +5,7 @@ import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
 import { AccountSecurity } from "@/components/AccountSecurity";
+import { SecurityAlerts } from "@/components/SecurityAlerts";
 import { useAuth } from "@/components/AuthProvider";
 import { apiFetch } from "@/lib/supabase/browser";
 
@@ -27,6 +28,7 @@ export default function SettingsPage() {
         <h1 className="page-title !px-0">Manage Team</h1>
         <Users />
         <AccountSecurity />
+        <SecurityAlerts history />
       </div>
     </OwnerOnly>
   );

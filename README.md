@@ -96,7 +96,11 @@ Apply `supabase/migrations/20261215162116_validate_customer_details.sql` after t
 
 New or reset passwords in Manage Team and the recovery script need at least fifteen characters, including one uppercase letter and one special character, within 72 UTF-8 bytes. New passwords are checked against Pwned Passwords using a five-character hash prefix. Existing logins still work. Configure the Supabase Auth project password policy separately for credentials changed outside this app.
 
-Owners can open **Manage Team → My account security** to enable authenticator codes. Store a protected backup of the setup key before verification. Once verified, the database requires a two-step session for that account. A password reset alone does not replace a lost authenticator. For recovery, a trusted project administrator must verify the account holder before removing a lost factor in Supabase.
+Owners must enroll an authenticator before opening shop data. Store a protected backup of the setup key before verification. A password reset alone does not replace a lost authenticator. For recovery, a trusted project administrator must verify the account holder before removing a lost factor in Supabase. Deploy the enrollment UI and security controls before applying the owner MFA requirement.
+
+Pending quick-counter receipts use AES-GCM with a separate key per login. The browser keeps the key in memory and retrieves it again after authentication. Older pending receipts are encrypted when their operator next opens the app online. Sync outstanding receipts before deleting an account, clearing storage or changing devices. Sign out on shared devices. Encryption does not protect an unlocked session.
+
+Owners can review account changes and password confirmation limits under Manage Team. The header shows recent activity and overdue backups. The daily restore drill reconstructs saved rows in temporary tables and compares values and counts. Monitor the shop-restore-drill job in Supabase Cron. This drill does not recover Auth, Storage, receipt keys or a lost database.
 
 **My sessions** lists the owner's own sessions. **Sign out other devices** keeps the current one. The failed login warning counts recent attempts in this browser only. Clearing browser storage also clears this warning. Use the Supabase Auth logs for a project-wide investigation.
 

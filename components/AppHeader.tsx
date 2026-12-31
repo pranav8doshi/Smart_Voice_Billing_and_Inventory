@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { Icon } from "./Icon";
+import { SecurityAlerts } from "./SecurityAlerts";
 import { APP_NAME, APP_SHORT_NAME, SHOP_NAME } from "@/lib/config";
 
 export function AppHeader() {
@@ -43,6 +44,7 @@ export function AppHeader() {
           <span className="block truncate text-xs leading-4 text-emerald-100">{SHOP_NAME}</span>
         </span>
       </Link>
+      {profile.role==="owner" && <SecurityAlerts key={profile.user_id}/>}
       <button type="button" popoverTarget="account-menu" aria-label="Open profile menu"
         className="ml-auto flex h-11 shrink-0 items-center gap-2 rounded-lg px-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-emerald-300">
         <span className="grid size-8 place-items-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-950">

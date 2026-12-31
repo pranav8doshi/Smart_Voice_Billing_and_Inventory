@@ -6,6 +6,7 @@ import { StockFinder } from "./StockFinder";
 import { OfflineCounter } from "./OfflineCounter";
 import { AccountSecurity } from "./AccountSecurity";
 import { AppHeader } from "./AppHeader";
+import { webcrypto } from "node:crypto";
 
 const { rpc, signOut, mfa } = vi.hoisted(() => ({
   rpc: vi.fn(), signOut: vi.fn(),
@@ -26,11 +27,12 @@ const click = (text: string) => act(async () => { button(text).click(); });
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("crypto", webcrypto);
   vi.stubGlobal("confirm", vi.fn(() => true));
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  rpc.mockImplementation(async (_, args) => ({ data: args?.task === "catalog" ? parts : null }));
+  rpc.mockImplementation(async (name, args) => ({ data: name==="receipt_key"?"staff:"+"ab".repeat(32):args?.task === "catalog" ? parts : null }));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -86,7 +88,10 @@ it("blocks use of the old catalog after a sale syncs but refreshing stock fails"
   await act(async () => { window.dispatchEvent(new Event("shop-counter")); });
   await click("Belt");
   rpc.mockResolvedValueOnce({ data: 1 }).mockRejectedValueOnce(new Error("offline"));
-  await click("Save paid");
+  await act(async ()=>{
+    button("Save paid").click();
+    await vi.waitFor(()=>expect(rpc).toHaveBeenCalledWith("sync_receipt",expect.anything()));
+  });
   expect(localStorage.length).toBe(1);
   expect(localStorage.getItem("shop-receipt:other:private")).toBeTruthy();
   expect(button("Belt")).toBeUndefined();
@@ -121,7 +126,8 @@ it("does not reset a factor verified from another tab during setup", async () =>
   await click("Set up two-step");
   expect(mfa.unenroll).not.toHaveBeenCalled();
   expect(mfa.enroll).not.toHaveBeenCalled();
-  expect(button("Turn off two-step")).toBeDefined();
+  expect(button("Turn off two-step")).toBeUndefined();
+  expect(document.body.textContent).toContain("required for owners");
 });
 
 it("keeps logout available after a network failure", async () => {
