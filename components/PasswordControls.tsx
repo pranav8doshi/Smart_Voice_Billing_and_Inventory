@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { boundedFetch, passwordClient, supabaseBrowser } from "@/lib/supabase/browser";
 import { PASSWORD_HINT, passwordError } from "@/lib/validation";
@@ -58,6 +58,39 @@ export function ForgotPassword({email,back}:{email:string;back:()=>void}) {
   </form>;
 }
 
+function PasswordField({label,value,onChange,busy,current=false}:{
+  label:string; value:string; onChange:(value:string)=>void; busy:boolean; current?:boolean;
+}){
+  const id=useId();
+  const [visible,setVisible]=useState(false);
+  const show=visible&&!busy;
+  return <div>
+    <label htmlFor={id} className="block font-medium">{label}</label>
+    <div className="relative mt-1">
+      <input id={id} className="input pr-16" type={show?"text":"password"} required disabled={busy}
+        autoComplete={current?"current-password":"new-password"} value={value} onChange={e=>onChange(e.target.value)}/>
+      <button type="button" disabled={busy} aria-controls={id} aria-label={(show?"Hide ":"Show ")+label.toLowerCase()}
+        onClick={()=>setVisible(!visible)} className="absolute inset-y-0 right-0 min-w-16 rounded-lg font-medium text-emerald-800 hover:bg-emerald-50">
+        {show?"Hide":"Show"}
+      </button>
+    </div>
+  </div>;
+}
+
+function PasswordStrength({value}:{value:string}){
+  if(!value)return null;
+  const chars=Array.from(value.trim().toLowerCase());
+  const variety=new Set(chars).size;
+  const weak=passwordError(value)||variety<7||/(password|qwerty|123456|abcdef)|^(.{1,8})\1+$/i.test(value);
+  const level=weak?1:chars.length>=20&&variety>=12?3:2;
+  return <div role="status" className="space-y-1 text-xs font-medium">
+    <div className="flex gap-1" aria-hidden="true">
+      {[1,2,3].map(n=><span key={n} className={"h-1.5 flex-1 rounded-full "+(n>level?"bg-slate-200":level===1?"bg-red-500":level===2?"bg-amber-500":"bg-emerald-600")}/>)}
+    </div>
+    Estimated strength · {level===1?"Weak":level===2?"Fair":"Strong"}
+  </div>;
+}
+
 export function PasswordForm({userId,recovery}:{userId:string;recovery?:SupabaseClient}) {
   const [current,setCurrent]=useState("");
   const [next,setNext]=useState("");
@@ -109,20 +142,15 @@ export function PasswordForm({userId,recovery}:{userId:string;recovery?:Supabase
     }catch{setError("Could not confirm the password change. Check your connection and sign in again.");}
     finally{setBusy(false);setCurrent("");}
   }
-  return <section className="card min-w-0 space-y-3 text-left text-sm">
+  return <section id="password" className="card min-w-0 scroll-mt-20 space-y-3 text-left text-sm">
     <h2 className="text-base font-semibold">{recovery?"Reset password":"Password"}</h2>
     {success && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-950">{success}</p>}
     {open ? <form className="space-y-3" onSubmit={submit}>
-      {!recovery && <label className="block font-medium">Current password
-        <input type="password" className="input mt-1" required autoComplete="current-password" value={current} disabled={busy} onChange={e=>setCurrent(e.target.value)}/>
-      </label>}
-      <label className="block font-medium">New password
-        <input type="password" className="input mt-1" autoComplete="new-password" required disabled={busy} value={next} onChange={e=>setNext(e.target.value)}/>
-      </label>
+      {!recovery && <PasswordField label="Current password" current value={current} onChange={setCurrent} busy={busy}/>}
+      <PasswordField label="New password" value={next} onChange={setNext} busy={busy}/>
+      <PasswordStrength value={next}/>
       <p className="text-xs leading-5 text-slate-600">{PASSWORD_HINT}</p>
-      <label className="block font-medium">Confirm new password
-        <input type="password" className="input mt-1" autoComplete="new-password" required disabled={busy} value={repeat} onChange={e=>setRepeat(e.target.value)}/>
-      </label>
+      <PasswordField label="Confirm new password" value={repeat} onChange={setRepeat} busy={busy}/>
       <p className="text-xs text-slate-600">This signs out other devices. Sync pending bills first.</p>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <button className="btn-primary w-full" disabled={busy}>{busy?"Saving…":"Save new password"}</button>

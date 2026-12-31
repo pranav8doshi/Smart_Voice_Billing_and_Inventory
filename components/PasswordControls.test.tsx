@@ -44,6 +44,24 @@ afterEach(async()=>{
   vi.unstubAllGlobals();
 });
 
+it("reveals fields independently, estimates locally and clears on cancel",async()=>{
+  await mount(<PasswordForm userId="buyer"/>);
+  await click("Change Password");
+  await fill("old","short","short");
+  expect(document.body.textContent).toContain("Weak");
+  await click("Show");
+  const types=()=>Array.from(document.querySelectorAll("input"),i=>i.type);
+  expect(types()).toEqual(["text","password","password"]);
+  await click("Hide");
+  await fill("old","Copper river! Glass Meadow","different");
+  expect(document.body.textContent).toContain("Strong");
+  expect(screen).not.toHaveBeenCalled();
+  await click("Cancel");
+  await click("Change Password");
+  expect(types()).toEqual(["password","password","password"]);
+  expect(document.querySelectorAll('input')[1].value).toBe("");
+});
+
 it("checks matching passwords and the current login before screening or writing",async()=>{
   await mount(<PasswordForm userId="buyer"/>);
   await click("Change Password");

@@ -97,8 +97,8 @@ export async function PATCH(req: Request) {
 
     const { data: prof } = await db.from("profiles").select("role").eq("user_id", body.user_id).maybeSingle();
     if (!prof) throw new HttpError(404, "User not found");
-    if (prof.role === "owner" && body.password && caller.id !== body.user_id) {
-      throw new HttpError(403, "Each owner must change their own password.");
+    if (prof.role === "owner" && body.password) {
+      throw new HttpError(403, "Owners must change their own password in Security.");
     }
     await confirmOwner(caller.id, body.currentPassword);
     if (body.password) await verifyNewPassword(body.password);
