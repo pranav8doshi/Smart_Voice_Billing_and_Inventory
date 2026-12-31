@@ -123,7 +123,7 @@ function Counter({user}:{user:string}) {
     void refresh();
   }
   return <>
-    {(!online||pending.length>0||unreadable.length>0||cart.length>0||error) && <button onClick={()=>dialog.current?.showModal()}
+    {(!online||pending.length>0||unreadable.length>0||cart.length>0) && <button onClick={()=>dialog.current?.showModal()}
       className="fixed bottom-20 right-3 z-20 rounded-full bg-amber-200 px-4 py-2 text-sm font-semibold text-amber-950 shadow-lg md:bottom-4 print:hidden">
       {online?"Counter":"Offline billing"} · {pending.length+unreadable.length} pending</button>}
     <dialog ref={dialog} className="m-auto max-h-[94dvh] w-[min(96vw,42rem)] space-y-3 overflow-auto rounded-xl p-4 text-sm backdrop:bg-slate-950/50">

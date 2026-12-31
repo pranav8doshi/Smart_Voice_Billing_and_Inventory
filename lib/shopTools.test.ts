@@ -1,10 +1,13 @@
-import { expect,it } from "vitest";
+import { expect,it,vi } from "vitest";
 import { findStock, latestRates, net, orderQty, type Stock, type Plan } from "./shopTools";
 
 it("prefers a barcode including leading zeros, and searches racks with models",()=>{
   const base={brand:"Hero",vehicle_models:["HF"],qty:5,mrp:100,description:"Cable"};
   const rows:Stock[]=[{...base,id:1,barcode:"0011",rack_location:"E-2",part_number:null},{...base,id:2,part_number:"0011",barcode:null,rack_location:null}];
-  expect(findStock(rows,"0011")).toEqual([rows[0]]);
+  expect(findStock(rows,"0011")).toEqual([rows[1]]);
+  vi.stubEnv("NEXT_PUBLIC_STOCK_SCANNING","true");
+  try{expect(findStock(rows,"0011")).toEqual([rows[0]]);}
+  finally{vi.unstubAllEnvs();}
   expect(findStock(rows,"hf E-2")).toEqual([rows[0]]);
 });
 it("plans whole units using minimums and the last 30 days",()=>{

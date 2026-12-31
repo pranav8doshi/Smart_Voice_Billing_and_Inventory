@@ -54,6 +54,18 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("migration + RPCs", () => {
+  it("keeps MFA enforced until a verified owner opts out and removes the factor",async()=>{
+    await db.exec("begin");
+    try{
+      await as(OWNER);
+      await db.exec("set local role authenticated; select public.set_mfa_preference(true); reset role");
+      await db.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({session_id:OWNER,aal:"aal1"})]);
+      expect((await db.query("select public.is_owner() ok")).rows).toEqual([{ok:false}]);
+      await db.exec("delete from auth.mfa_factors");
+      expect((await db.query("select public.is_owner() ok")).rows).toEqual([{ok:true}]);
+      await expect(db.exec("select public.set_mfa_preference(true)")).rejects.toThrow(/Verify authenticator/);
+    }finally{await db.exec("rollback");}
+  });
   it("isolates receipt keys and security alerts, denying shop access before owner setup", async () => {
     await db.exec("begin");
     try {

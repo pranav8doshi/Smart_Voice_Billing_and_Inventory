@@ -12,13 +12,18 @@ export async function tool<T>(task: string, args: object = {}): Promise<T> {
   return data as T;
 }
 
+export function stockScanningEnabled() {
+  return process.env.NEXT_PUBLIC_STOCK_SCANNING === "true";
+}
+
 export function findStock(rows: Stock[], term: string) {
   const q = term.trim().toLowerCase();
-  const exact = q && rows.find(r => r.barcode === term.trim());
+  const scanning = stockScanningEnabled();
+  const exact = scanning && q && rows.find(r => r.barcode === term.trim());
   if (exact) return [exact];
   const tokens = q.split(/\s+/);
   return rows.filter(r => {
-    const text = [r.brand,r.description,r.part_number,r.rack_location,r.barcode,r.id,...(r.vehicle_models ?? [])].join(" ").toLowerCase();
+    const text = [r.brand,r.description,r.part_number,r.rack_location,scanning?r.barcode:null,r.id,...(r.vehicle_models ?? [])].join(" ").toLowerCase();
     return tokens.every(t => text.includes(t));
   });
 }

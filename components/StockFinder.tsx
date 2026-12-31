@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { findStock, latestRates, tool, type Stock, type Price } from "@/lib/shopTools";
+import { findStock, latestRates, stockScanningEnabled, tool, type Stock, type Price } from "@/lib/shopTools";
 import { dateTime, formatDate, rupees } from "@/lib/format";
 
 type Detector = new () => { detect(video: HTMLVideoElement): Promise<{ rawValue: string }[]> };
@@ -47,19 +47,20 @@ export function Finder({ rows, pick }: {rows: Stock[]; pick: (s:Stock)=>void}) {
   const [camera,setCamera] = useState(false);
   const [limit,setLimit] = useState(25);
   const matches = findStock(rows,q);
+  const scanning = stockScanningEnabled();
   function choose(item: Stock) { setQ(""); setCamera(false); pick(item); }
   return <div className="space-y-2">
     <div className="flex gap-2">
-      <input className="input min-w-0 flex-1" aria-label="Find stock" value={q} placeholder="Barcode, part, model or rack"
+      <input className="input min-w-0 flex-1" aria-label="Find stock" value={q} placeholder={scanning?"Barcode, part, model or rack":"Part, model or rack"}
         onChange={e=>{setQ(e.target.value); setLimit(25);}}
         onKeyDown={e=>{if(e.key==="Enter" && matches.length===1) {e.preventDefault(); choose(matches[0]);}}} />
-      <button className="btn-secondary" onClick={()=>setCamera(!camera)}>Camera</button>
+      {scanning && <button className="btn-secondary" onClick={()=>setCamera(!camera)}>Camera</button>}
     </div>
-    {camera && <Camera close={()=>setCamera(false)} found={value=>{setCamera(false); setQ(value);}} />}
+    {scanning && camera && <Camera close={()=>setCamera(false)} found={value=>{setCamera(false); setQ(value);}} />}
     <div className="max-h-72 divide-y divide-slate-100 overflow-auto">
-      {!matches.length && <p className="py-3 text-slate-600">No match. Search by name to assign a barcode in Stock.</p>}
+      {!matches.length && <p className="py-3 text-slate-600">No match. Try a different part name or model.</p>}
       {matches.slice(0,limit).map(r=><button key={r.id} className="flex w-full items-center justify-between gap-2 py-2 text-left hover:bg-emerald-50" onClick={()=>choose(r)}>
-        <span><b>{r.brand} · {r.description}</b><small className="block text-slate-500">{[r.part_number,r.vehicle_models?.join(", "),r.rack_location && "Rack "+r.rack_location,r.barcode].filter(Boolean).join(" · ")}</small></span>
+        <span><b>{r.brand} · {r.description}</b><small className="block text-slate-500">{[r.part_number,r.vehicle_models?.join(", "),r.rack_location && "Rack "+r.rack_location,scanning && r.barcode].filter(Boolean).join(" · ")}</small></span>
         <span className="shrink-0 text-right">{rupees(r.mrp)}<small className="block">{r.qty} left</small></span>
       </button>)}
       {matches.length>limit && <button className="btn-secondary w-full" onClick={()=>setLimit(limit+25)}>More results</button>}
@@ -69,6 +70,7 @@ export function Finder({ rows, pick }: {rows: Stock[]; pick: (s:Stock)=>void}) {
 
 export function StockFinder({ owner=false, pick }: {owner?:boolean; pick?:(s:Stock)=>void}) {
   const [open,setOpen] = useState(false);
+  if (!stockScanningEnabled()) return null;
   return <>
     <button className="btn-secondary !min-h-9 text-sm" onClick={()=>setOpen(true)}>{pick ? "Scan / find by rack" : owner ? "History, racks & barcodes" : "Find rack / barcode"}</button>
     {open && <FinderDialog owner={owner} pick={pick} close={()=>setOpen(false)} />}
