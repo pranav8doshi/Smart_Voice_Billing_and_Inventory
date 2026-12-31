@@ -11,31 +11,49 @@ export function ForgotPassword({email,back}:{email:string;back:()=>void}) {
   const [busy,setBusy]=useState(false);
   const [sent,setSent]=useState(false);
   const [error,setError]=useState("");
+  const [wait,setWait]=useState(0);
+  const sending=useRef(false);
+  const cooldown="shop-reset-retry";
+  useEffect(()=>{
+    function tick(){
+      try{setWait(Math.min(60,Math.max(0,Math.ceil((Number(sessionStorage.getItem(cooldown))-Date.now())/1000)))||0);}
+      catch{setWait(value=>Math.max(0,value-1));}
+    }
+    tick();
+    const timer=setInterval(tick,1000);
+    return ()=>clearInterval(timer);
+  },[]);
   async function submit(e:FormEvent) {
     e.preventDefault();
-    if(busy||sent)return;
+    if(sending.current||wait)return;
+    sending.current=true;
     setBusy(true);
     setError("");
     try{
-      const {error}=await passwordClient(true).auth.resetPasswordForEmail(address.trim(),{redirectTo:window.location.origin+"/"});
-      if(error?.status===429)setError("Too many requests. Wait a few minutes before trying again.");
-      else if(error && error.code!=="user_not_found")setError("Could not request a link. Please try again later.");
-      else setSent(true);
-    }catch{setError("Check your internet connection and allow browser storage, then retry.");}
-    finally{setBusy(false);}
+      const {error}=await passwordClient("link").auth.resetPasswordForEmail(address.trim(),{redirectTo:window.location.origin+"/"});
+      if(error?.status===429){
+        setError(error.code==="over_email_send_rate_limit"
+          ?"The email service has reached its sending limit. Check your inbox and spam for the last link. The service may need up to an hour before it can send again."
+          :"Reset requests are temporarily limited. Check your inbox before requesting another link.");
+      }else if(error && error.code!=="user_not_found"){
+        setError("Could not request a link. Please try again later.");
+        return;
+      }else setSent(true);
+      setWait(60);
+      try{sessionStorage.setItem(cooldown,String(Date.now()+60000));}catch{/* In-memory countdown still works. */}
+    }catch{setError("Check your internet connection and try again.");}
+    finally{sending.current=false;setBusy(false);}
   }
   return <form className="card w-full max-w-sm space-y-4 text-left" onSubmit={submit}>
     <Icon name="shield" size={28} className="text-emerald-700"/>
     <h1 className="text-xl font-semibold">{sent?"Check your email":"Forgot password?"}</h1>
     <p className="text-sm text-slate-600">{sent?"If an account matches that email, a reset link will arrive shortly. Check your spam folder too.":"Enter your shop login email to request a password reset link."}</p>
-    <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950">Open the link on this device in this same browser. Keep your authenticator handy if you use two-step login.</p>
-    {!sent && <>
+    {!sent &&
       <label className="block text-sm font-medium">Email
         <input type="email" autoComplete="email" required className="input mt-1" disabled={busy} value={address} onChange={e=>setAddress(e.target.value)}/>
-      </label>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <button className="btn-primary w-full" disabled={busy}>{busy?"Requesting…":"Send reset link"}</button>
-    </>}
+      </label>}
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    <button className="btn-primary w-full" disabled={busy||wait>0}>{busy?"Requesting…":wait?"Retry in "+wait+"s":sent?"Resend reset link":"Send reset link"}</button>
     <button type="button" className="btn-secondary w-full" disabled={busy} onClick={back}>Back to login</button>
   </form>;
 }
@@ -113,12 +131,26 @@ export function PasswordForm({userId,recovery}:{userId:string;recovery?:Supabase
   </section>;
 }
 
-export type RecoveryLink={code:string;flowId?:string};
+export type RecoveryLink={code:string;flowId?:string}|{access_token:string;refresh_token:string};
+export function recoveryLink(url:URL):RecoveryLink{
+  const hash=new URLSearchParams(url.hash.slice(1));
+  if(hash.has("error")||url.searchParams.has("error"))return {code:""};
+  if(hash.get("type")==="recovery"){
+    const access_token=hash.get("access_token"),refresh_token=hash.get("refresh_token");
+    return access_token&&refresh_token?{access_token,refresh_token}:{code:""};
+  }
+  return {code:url.searchParams.get("code")??"",flowId:url.searchParams.get("sb_flow_id")??undefined};
+}
 async function openLink(link:RecoveryLink){
-  if(!link.code)throw new Error();
-  const client=passwordClient(true);
-  const {data,error}=await client.auth.exchangeCodeForSession(link.code,link.flowId?{flowId:link.flowId}:undefined);
-  if(error||!data.session||!("redirectType" in data)||data.redirectType!=="recovery")throw new Error();
+  // Keep old PKCE links usable in the requesting browser. New links use a
+  // separate in-memory client and never replace the current shop session.
+  const legacy="code" in link;
+  if(legacy&&!link.code)throw new Error();
+  const client=passwordClient(legacy?true:"link");
+  const {data,error}=legacy
+    ? await client.auth.exchangeCodeForSession(link.code,link.flowId?{flowId:link.flowId}:undefined)
+    : await client.auth.setSession(link);
+  if(error||!data.session||(legacy&&(!("redirectType" in data)||data.redirectType!=="recovery")))throw new Error();
   const factors=await client.auth.mfa.listFactors();
   if(factors.error)throw new Error();
   return {client,user:data.session.user,factor:factors.data.totp[0]?.id};
@@ -136,7 +168,7 @@ export function ResetPassword({link}:{link:RecoveryLink}){
   },[link]);
   return <div className="w-full max-w-sm space-y-4 text-left">
     {result===undefined?<p role="status">Checking your reset link…</p>:!result?
-      <p className="card" role="alert">This link expired, was used, or opened in the wrong browser. Request a new link and open it in the same browser.</p>:
+      <p className="card" role="alert">Unable to verify this link. Open the latest reset email. If the link expired or was already used, request a new one.</p>:
       <>
         <p className="break-all text-center text-sm font-medium">{result.user.email}</p>
         {result.factor&&!verified?<section className="card space-y-3">

@@ -3,6 +3,19 @@ import { boundedFetch, passwordClient } from "./browser";
 
 afterEach(() => {vi.unstubAllGlobals();vi.unstubAllEnvs();});
 
+it("requests a cross-device email link without storing a browser verifier",async()=>{
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","https://example.test");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY","fixture");
+  const request=vi.fn(async (_url:string, init:RequestInit)=>{
+    expect(JSON.parse(String(init.body)).code_challenge).toBeNull();
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch",request);
+  const result=await passwordClient("link").auth.resetPasswordForEmail("fixture@example.test");
+  expect(result.error).toBeNull();
+  expect(request).toHaveBeenCalledWith(expect.stringContaining("/recover"),expect.anything());
+});
+
 it("uses real SDK PKCE recovery across tabs without persisting the recovery session",async()=>{
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","https://example.test");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY","fixture");
