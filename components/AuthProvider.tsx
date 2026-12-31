@@ -26,6 +26,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(()=>{
     const url=new URL(window.location.href);
     const hash=new URLSearchParams(url.hash.slice(1));
+    // Email confirmations must never replace the active operator's session.
+    if (hash.get("type")==="email_change" || (url.pathname==="/security" && hash.has("error"))) {
+      window.history.replaceState(window.history.state,"",url.pathname);
+    }
     const callback=url.pathname==="/" && (url.searchParams.has("code")||url.searchParams.has("error")||hash.has("error")||hash.get("type")==="recovery");
     const link=callback?recoveryLink(url):null;
     let active=true;

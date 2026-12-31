@@ -3,6 +3,8 @@
 import type { SVGProps } from "react";
 
 const PATHS = {
+  lock: "M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM12 15v2",
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   shield: "M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5L12 2ZM8 12l3 3 5-6",
   more: "M12 4a1 1 0 1 0 0 2 1 1 0 1 0 0-2M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2M12 18a1 1 0 1 0 0 2 1 1 0 1 0 0-2",
   select: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 12l3 3 7-7",

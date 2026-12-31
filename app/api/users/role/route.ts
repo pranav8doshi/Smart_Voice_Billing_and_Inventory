@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { confirmOwner } from "@/lib/server/ownerPassword";
+import { requireEditProof } from "@/lib/server/teamEdit";
 import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
 const Body = z.object({
   user_id: z.string().uuid(),
   role: z.enum(["owner", "staff"]),
-  password: z.string().min(1).max(72), // the calling owner's own password, to confirm
+  proof: z.string().min(1).max(128),
 });
 
 /**
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     const body = await readBody(req, Body);
     const db = supabaseAdmin();
 
-    await confirmOwner(caller.id, body.password);
+    requireEditProof(req, caller.id, body.user_id, body.proof);
 
     const { data: changed, error } = await db.rpc("change_shop_role", {
       actor: caller.id, target: body.user_id, requested: body.role,
