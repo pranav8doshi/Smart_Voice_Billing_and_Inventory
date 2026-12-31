@@ -196,7 +196,7 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
     const body: Record<string, unknown> = {};
     if (!name.trim()) return setErr("Enter a name.");
     if (name.trim() !== user.name) body.name = name.trim();
-    if (password) {
+    if (user.role === "staff" && password) {
       const issue = passwordError(password);
       if (issue) return setErr(issue);
       body.password = password;
@@ -220,7 +220,8 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
         <label className="block text-sm">Name
           <input className="input mt-1" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        {(isMe || user.role !== "owner") && <label className="block text-sm">New password (leave empty to keep)
+        {isMe && <Link href="/security#password" onClick={onClose} className="inline-flex min-h-12 items-center text-sm font-semibold text-emerald-800 underline underline-offset-4">Change your password in Security</Link>}
+        {user.role === "staff" && <label className="block text-sm">New password (leave empty to keep)
           <input className="input mt-1" type="password" autoComplete="new-password" minLength={15} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password" />
           <span className="text-xs text-slate-600">{PASSWORD_HINT}</span>
         </label>}
