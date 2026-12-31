@@ -29,7 +29,7 @@ grant execute on function auth.uid() to anon, authenticated;
 let db: PGlite;
 
 async function as(user: string | null) {
-  await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({session_id:user})]);
+  await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({session_id:user,aal:user===OWNER?"aal2":"aal1"})]);
   await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [user ?? ""]);
 }
 
@@ -44,6 +44,7 @@ beforeAll(async () => {
   await db.query(`insert into auth.users (id, email, raw_app_meta_data) values ($1, 'staff@shop.test', '{"shop_role":"staff"}')`, [STAFF]);
   await db.query(`insert into auth.users (id, email) values ($1, 'stranger@example.com')`, [STRANGER]);
   await db.exec("insert into auth.sessions(id,user_id) select id,id from auth.users");
+  await db.query("insert into auth.mfa_factors values ($1,'totp','verified')",[OWNER]);
   await db.exec(`
     insert into public.items (id, brand, brand_norm, vehicle_models, description, description_norm, category, mrp, cost_price, qty, min_qty)
     values (18, 'Hero', 'hero', '{ALL}', 'Front And Rear Wheel Bearing', 'front and rear wheel bearing', 'bearing', 105, 84, 0, 2),
@@ -53,6 +54,55 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("migration + RPCs", () => {
+  it("isolates receipt keys and security alerts, denying shop access before owner setup", async () => {
+    await db.exec("begin");
+    try {
+      await as(OWNER);
+      await db.exec("set local role authenticated");
+      const key = async () => (await db.query<{k:string}>("select public.receipt_key() k")).rows[0].k;
+      const original = await key();
+      expect(original.startsWith(OWNER+":")).toBe(true);
+      expect(original.split(":")[1]).toMatch(/^[a-f0-9]{64}$/);
+      expect(await key()).toBe(original);
+      expect((await db.query("select * from public.security_feed()")).rows.length).toBeGreaterThan(0);
+      await as(STAFF);
+      expect(await key()).not.toBe(original);
+      expect((await db.query("select * from public.security_feed()")).rows).toHaveLength(0);
+      await db.exec("reset role; delete from auth.mfa_factors; set local role authenticated");
+      await as(OWNER);
+      expect((await db.query("select public.owner_setup_needed() setup,public.is_member() member,public.is_owner() admin")).rows)
+        .toEqual([{setup:true,member:false,admin:false}]);
+      expect((await db.query("select * from public.profiles")).rows).toHaveLength(0);
+      await expect(key()).rejects.toThrow(/Login required/);
+    } finally { await db.exec("rollback"); }
+  });
+  it("rejects a damaged archive during the scheduled readback", async () => {
+    await db.exec("begin");
+    try {
+      await db.exec("select private.backup_shop(); select private.restore_drill(); update private.shop_archives set row_count=row_count+1");
+      await expect(db.exec("select private.restore_drill()")).rejects.toThrow(/counts differ/);
+    } finally { await db.exec("rollback"); }
+  });
+  it("records sensitive account changes and limits without exposing the vault or restore job", async () => {
+    await db.exec("begin");
+    try {
+      await as(OWNER);
+      await db.query("update public.profiles set disabled=true where user_id=$1",[STAFF]);
+      await db.query("select public.take_shop_quota($1,'confirm_owner',10)",[OWNER]);
+      await db.exec("set local role authenticated");
+      const events=await db.query<{event:string}>("select event from public.security_feed()");
+      expect(events.rows.map(row=>row.event)).toEqual(expect.arrayContaining(["Login disabled","Owner password check limit reached"]));
+      await db.exec("reset role");
+      for(const role of ["anon","authenticated","service_role"]){
+        const result=await db.query(`select has_table_privilege($1,'receipt_vault.keys','SELECT') keys,
+          has_table_privilege($1,'private.security_events','UPDATE') mutable,
+          has_function_privilege($1,'private.restore_drill()','EXECUTE') restore`,[role]);
+        expect(result.rows).toEqual([{keys:false,mutable:false,restore:false}]);
+      }
+      await db.exec("set local role anon");
+      await expect(db.query("select public.receipt_key()")).rejects.toThrow(/permission denied/);
+    } finally {await db.exec("rollback");}
+  });
   it("shares operation quotas across requests, without extending the wait on rejection", async () => {
     await db.exec("begin");
     try {
@@ -82,6 +132,9 @@ describe("migration + RPCs", () => {
       await db.exec("reset role");
       await db.query("update private.access_cutoffs set changed_at=clock_timestamp()-interval '1 second' where member_id=$1", [STAFF]);
       await db.query("update auth.sessions set created_at=clock_timestamp() where user_id=$1", [STAFF]);
+      expect((await db.query("select public.is_owner() allowed")).rows).toEqual([{allowed:false}]);
+      await db.query("insert into auth.mfa_factors values ($1,'totp','verified')",[STAFF]);
+      await db.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({session_id:STAFF,aal:"aal2"})]);
       expect((await db.query("select public.is_owner() allowed")).rows).toEqual([{allowed:true}]);
       await db.query("update public.profiles set role='staff' where user_id=$1", [STAFF]);
       expect((await db.query("select public.is_member() allowed")).rows).toEqual([{allowed:false}]);
@@ -159,7 +212,7 @@ describe("migration + RPCs", () => {
     await db.exec("begin");
     try {
       expect((await db.query("select current_device from public.my_devices()")).rows).toEqual([{ current_device: true }]);
-      await db.query("insert into auth.mfa_factors values ($1,'totp','verified')", [OWNER]);
+      await db.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({session_id:OWNER,aal:"aal1"})]);
       expect((await db.query("select public.is_member(),public.is_owner()")).rows).toEqual([{ is_member: false, is_owner: false }]);
       expect((await db.query("select * from public.my_devices()")).rows).toHaveLength(0);
       await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ session_id: OWNER, aal: "aal2" })]);
