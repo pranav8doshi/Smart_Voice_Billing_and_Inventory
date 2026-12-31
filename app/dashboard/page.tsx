@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { OwnerOnly } from "@/components/Nav";
+import { DashboardRows } from "@/components/DashboardRows";
 import { ShopReports } from "@/components/ShopReports";
 import Link from "next/link";
 import { SalesCharts, StockHealth } from "@/components/DashboardCharts";
@@ -38,7 +39,6 @@ function DashboardInner() {
   const [d, setD] = useState<Dashboard | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [filter, setFilter] = useState<"all" | "selling" | "out" | "low">("all");
-  const [expanded, setExpanded] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -77,17 +77,19 @@ function DashboardInner() {
       <StockHealth products={d.products} out={d.out_of_stock.length} low={d.below_min.length} />
       <Section title={`Top sellers (${VELOCITY_WINDOW_DAYS} days)`}>
         {d.top_movers.length === 0 ? <p className="text-sm text-slate-500">No sales yet.</p> :
-          <ol className="max-h-52 space-y-3 overflow-y-auto pr-1">
-            {d.top_movers.map(r => <li key={r.id}>
-              <div className="mb-1 flex justify-between gap-2 text-sm">
-                <span className="truncate" title={r.brand + " " + r.description}>{r.brand} {r.description}</span>
-                <span className="shrink-0"><b>{r.sold_window} sold</b> · {r.qty} left</span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full bg-emerald-600" style={{ width: Number(r.sold_window) * 100 / Number(d.top_movers[0].sold_window) + "%" }} />
-              </div>
-            </li>)}
-          </ol>}
+          <DashboardRows rows={d.top_movers}>{visible => (
+            <ol className="space-y-3 pr-1">
+              {visible.map(r => <li key={r.id}>
+                <div className="mb-1 flex justify-between gap-2 text-sm">
+                  <span className="truncate" title={r.brand + " " + r.description}>{r.brand} {r.description}</span>
+                  <span className="shrink-0"><b>{r.sold_window} sold</b> · {r.qty} left</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                  <div className="h-full rounded-full bg-emerald-600" style={{ width: Number(r.sold_window) * 100 / Number(d.top_movers[0].sold_window) + "%" }} />
+                </div>
+              </li>)}
+            </ol>
+          )}</DashboardRows>}
       </Section>
 
       <Section title={`Reorder now (${reorder.length})`}
@@ -95,13 +97,11 @@ function DashboardInner() {
         <div className="mb-2 flex flex-wrap gap-1">
           {([["all","All"],["selling",`Sold in ${VELOCITY_WINDOW_DAYS} days (${selling.length})`],["out","Out"],["low","Low"]] as const)
             .map(([key, text]) => <button key={key} aria-pressed={filter === key}
-              onClick={() => { setFilter(key); setExpanded(false); }}
+              onClick={() => setFilter(key)}
               className={"min-h-9 rounded-lg px-2 text-xs font-semibold " + (filter === key ? "bg-emerald-700 text-white" : "bg-slate-100")}>{text}</button>)}
         </div>
-        <List rows={expanded ? reorder : reorder.slice(0, 6)} empty="No parts in this group."
+        <List key={filter} rows={reorder} empty="No parts in this group."
           right={(r) => <span className={r.qty <= 0 ? "text-red-600" : "text-amber-700"}>{r.qty} / min {r.min_qty}</span>} />
-        {reorder.length > 6 && <button className="mt-2 min-h-10 w-full rounded-lg bg-slate-50 text-sm font-semibold text-emerald-800"
-          aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Show fewer" : "Show all " + reorder.length}</button>}
       </Section>
 
       <Section title="Runs out within 14 days">
@@ -111,18 +111,20 @@ function DashboardInner() {
 
       <Section title="Lost sales (asked for, not sold, 30 days)">
         {d.lost_sales.length === 0 ? <p className="text-sm text-slate-500">None recorded.</p> : (
-          <ul className="divide-y divide-slate-100 text-sm">
-            {d.lost_sales.map((l, i) => (
-              <li key={i} className="flex justify-between gap-3 py-2">
-                <span>{l.label} <span className="text-xs text-slate-500">({l.reason === "out_of_stock" ? "out of stock" : "not carried"})</span></span>
-                <span className="font-semibold">×{l.times}</span>
-              </li>
-            ))}
-          </ul>
+          <DashboardRows rows={d.lost_sales}>{visible => (
+            <ul className="divide-y divide-slate-100 text-sm">
+              {visible.map((l, i) => (
+                <li key={i} className="flex justify-between gap-3 py-2">
+                  <span>{l.label} <span className="text-xs text-slate-500">({l.reason === "out_of_stock" ? "out of stock" : "not carried"})</span></span>
+                  <span className="font-semibold">×{l.times}</span>
+                </li>
+              ))}
+            </ul>
+          )}</DashboardRows>
         )}
       </Section>
 
-      <Section title="No sales in 90 days · Top 30 by value">
+      <Section title="No sales in 90 days · By value">
         <p className="text-xs text-slate-500">Includes new items. Uses MRP when cost is missing.</p>
         <List rows={d.dead_stock} right={(r) => rupees(r.value_cost)} empty="None." />
       </Section>
@@ -195,13 +197,15 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 function List({ rows, right, empty }: { rows: Row[]; right: (r: Row) => ReactNode; empty: string }) {
   if (rows.length === 0) return <p className="text-sm text-slate-500">{empty}</p>;
   return (
-    <ul className="divide-y divide-slate-100 text-sm">
-      {rows.map((r) => (
-        <li key={r.id} className="flex justify-between gap-3 py-2">
-          <span className="min-w-0 truncate">{r.brand} {r.description}</span>
-          <span className="shrink-0 font-medium">{right(r)}</span>
-        </li>
-      ))}
-    </ul>
+    <DashboardRows rows={rows}>{visible => (
+      <ul className="divide-y divide-slate-100 text-sm">
+        {visible.map((r) => (
+          <li key={r.id} className="flex justify-between gap-3 py-2">
+            <span className="min-w-0 truncate">{r.brand} {r.description}</span>
+            <span className="shrink-0 font-medium">{right(r)}</span>
+          </li>
+        ))}
+      </ul>
+    )}</DashboardRows>
   );
 }
