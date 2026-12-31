@@ -12,7 +12,7 @@ import { webcrypto } from "node:crypto";
 
 const { rpc, signOut, mfa } = vi.hoisted(() => ({
   rpc: vi.fn(), signOut: vi.fn(),
-  mfa: { listFactors: vi.fn(), unenroll: vi.fn(), enroll: vi.fn() },
+  mfa: { listFactors: vi.fn(), unenroll: vi.fn(), enroll: vi.fn(), challengeAndVerify:vi.fn() },
 }));
 vi.mock("@/lib/supabase/browser", () => ({ supabaseBrowser: () => ({ rpc, auth: { mfa } }) }));
 vi.mock("./AuthProvider", () => ({ useAuth: () => ({
@@ -130,6 +130,36 @@ it("does not reset a factor verified from another tab during setup", async () =>
   expect(mfa.enroll).not.toHaveBeenCalled();
   expect(button("Turn off two-step")).toBeUndefined();
   expect(document.body.textContent).toContain("required for owners");
+});
+
+it("switches setup methods without re-enrollment and supports pasted codes and retries",async()=>{
+  mfa.listFactors.mockResolvedValue({data:{totp:[],all:[]}});
+  mfa.enroll.mockResolvedValue({data:{id:"new-factor",totp:{qr_code:"data:,test",secret:"SAMPLEONLY"}}});
+  mfa.challengeAndVerify.mockResolvedValueOnce({error:{status:422}}).mockResolvedValueOnce({error:null});
+  await mount(<AccountSecurity staff/>);
+  await click("Set up two-step");
+  expect(document.querySelector("img")?.getAttribute("width")).toBe("256");
+  expect(document.body.textContent).not.toContain("SAMPLEONLY");
+  await click("Enter key");
+  expect(document.querySelector("img")).toBeNull();
+  expect(document.querySelector("code")?.textContent).toBe("SAMPLEONLY");
+  await click("Scan QR");
+  expect(mfa.enroll).toHaveBeenCalledTimes(1);
+  const input=document.querySelector("input")!;
+  const enter=(code:string)=>act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(input,code);
+    input.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+  await enter("012 345");
+  await click("Verify code");
+  expect(mfa.challengeAndVerify).toHaveBeenCalledWith({factorId:"new-factor",code:"012345"});
+  expect(input.value).toBe("");
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("next code");
+  await enter("234567");
+  mfa.listFactors.mockResolvedValue({data:{totp:[{id:"new-factor"}]}});
+  await click("Verify code");
+  expect(document.querySelector("img")).toBeNull();
+  expect(document.body.textContent).toContain("Two-step login enabled.");
 });
 
 it("recovers from failed security checks and displays only verified results",async()=>{

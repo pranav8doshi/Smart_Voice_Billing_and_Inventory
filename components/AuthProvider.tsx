@@ -128,17 +128,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (!session) return <LoginForm />;
   if (challenge?.userId === session.user.id) return (
     <FullScreen>
-      <h1 className="page-title">Verify your login</h1>
-      <AuthenticatorCode factorId={challenge.id} />
-      <button className="btn-secondary" onClick={() => supabaseBrowser().auth.signOut({ scope: "local" })}>Back to login</button>
+      <div className="card w-full max-w-sm space-y-5 sm:p-6">
+        <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-50 text-emerald-800"><Icon name="shield" size={28}/></div>
+        <div className="space-y-2">
+          <h1 className="text-2xl font-semibold tracking-tight">Verify your login</h1>
+          <p className="text-sm leading-6 text-slate-600">Open your authenticator app and enter the current code for {SHOP_NAME}.</p>
+        </div>
+        <AuthenticatorCode key={challenge.id} factorId={challenge.id} />
+        <button className="min-h-12 w-full text-sm font-medium text-emerald-800" onClick={() => supabaseBrowser().auth.signOut({ scope: "local" })}>Back to login</button>
+      </div>
     </FullScreen>
   );
   if (setupUser === session.user.id) return (
     <FullScreen>
-      <div className="max-w-sm space-y-3">
-        <h1 className="page-title">Owners must set up two-step login</h1>
+      <div className="w-full max-w-3xl space-y-4">
+        <div className="flex items-center justify-center gap-2 text-sm font-semibold text-emerald-800">
+          <Icon name="shield"/> {SHOP_NAME}
+        </div>
+        <h1 className="text-2xl font-semibold tracking-tight">Set up two-step login</h1>
+        <p className="text-sm text-slate-600">Required for owner accounts</p>
         <AccountSecurity key={setupUser} enrollmentOnly />
-        <button className="btn-secondary" onClick={() => supabaseBrowser().auth.signOut({ scope:"local" })}>Back to login</button>
+        <button className="min-h-12 px-4 text-sm font-medium text-emerald-800" onClick={() => supabaseBrowser().auth.signOut({ scope:"local" })}>Back to login</button>
       </div>
     </FullScreen>
   );
@@ -164,7 +174,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 function FullScreen({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-slate-50 p-6 text-center">
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-slate-50 px-3 py-6 text-center sm:p-6">
       {children === "Loading…" ? (
         <>
           <Logo size={44} />

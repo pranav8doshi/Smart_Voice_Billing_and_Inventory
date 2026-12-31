@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { dateTime } from "@/lib/format";
-import { AuthenticatorCode } from "./AuthenticatorCode";
+import { AuthenticatorSetup } from "./AuthenticatorSetup";
 import { clearFailures, recentFailures } from "@/lib/loginWarnings";
 
 type Device = { browser: string | null; started: string; current_device: boolean };
@@ -86,8 +86,8 @@ export function AccountSecurity({enrollmentOnly=false,staff=false}:{enrollmentOn
   }
 
   const others = devices.filter(d => !d.current_device);
-  return <section className="card space-y-3 text-sm">
-    <h2 className="text-base font-semibold">My account security</h2>
+  return <section className="card @container min-w-0 space-y-4 text-left text-sm">
+    {!enrollmentOnly && <h2 className="text-base font-semibold">My account security</h2>}
     {failures.length > 0 && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-950">
       Failed login attempts in this browser over the last 24 hours ({failures.length}{failures.length === 50 && "+"}).
       Last attempt {dateTime(new Date(failures[failures.length - 1]).toISOString())}.{" "}
@@ -95,16 +95,13 @@ export function AccountSecurity({enrollmentOnly=false,staff=false}:{enrollmentOn
     </div>}
     {failed ? <p role="alert">Could not load security settings. <button className="underline" onClick={reload}>Retry</button></p>
       : factor === undefined ? <p>Checking login security…</p> : <>
-        {setup ? <div className="max-w-sm space-y-2">
-          <p>Scan this code with your authenticator app, then enter its six-digit code. Keep the setup key private and store a secure backup before verifying.</p>
-          {/* Supabase returns the QR as a local SVG data URI. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={setup.qr} width={200} height={200} alt="Authenticator setup QR code" />
-          <details><summary>Manual setup key</summary><code className="break-all">{setup.secret}</code></details>
-          <AuthenticatorCode factorId={setup.id} onVerified={() => { setSetup(null); if(enrollmentOnly) window.location.reload(); else {setMessage("Two-step login enabled."); reload();} }} />
-          <button className="btn-secondary" disabled={busy} onClick={() => action("cancel")}>Cancel setup</button>
-        </div> : factor ? <p>{staff?"Two-step login is enabled.":"Two-step login is required for owners."}</p> :
-          <button className="btn-secondary" disabled={busy} onClick={() => action("start")}>Set up two-step login</button>}
+        {setup ? <AuthenticatorSetup key={setup.id} setup={setup} busy={busy} onCancel={()=>action("cancel")}
+          onVerified={()=>{setSetup(null);if(enrollmentOnly)window.location.reload();else{setMessage("Two-step login enabled.");reload();}}}/>
+        : factor ? <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900">{staff?"Two-step login is enabled.":"Two-step login is required for owners."}</p> :
+          <div className="mx-auto max-w-md space-y-4">
+            <p className="leading-6 text-slate-600">Have an authenticator app ready. You can scan a QR code with a second device or enter a setup key on this phone.</p>
+            <button className="btn-primary w-full" disabled={busy} onClick={() => action("start")}>{busy?"Preparing setup…":"Set up two-step login"}</button>
+          </div>}
         {!enrollmentOnly && <details>
           <summary className="cursor-pointer font-medium">My sessions ({devices.length})</summary>
           <ul className="divide-y divide-slate-100">
