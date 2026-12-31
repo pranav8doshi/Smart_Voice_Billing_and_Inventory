@@ -20,6 +20,14 @@ reviews:
     - "!bills/**"
     - "!.tmp/**"
   path_instructions:
+    - path: "lib/**"
+      instructions: >
+        Check server-side authorization, session revocation, secret handling,
+        encrypted receipt isolation, and rollback on interrupted writes.
+    - path: ".github/workflows/**"
+      instructions: >
+        Require minimal token permissions and pinned actions. Flag access to
+        production secrets from untrusted builds.
     - path: "app/api/**"
       instructions: >
         Check authorization before privileged operations. Verify input limits,
