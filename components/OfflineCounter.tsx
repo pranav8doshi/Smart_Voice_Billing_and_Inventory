@@ -45,6 +45,8 @@ function Counter({user}:{user:string}) {
           setError("Pending "+receipt.request_id.slice(0,8)+" · "+(error?.message||"Check your connection.")+" Review before billing again.");
           break;
         }
+        // A confirmed sale consumes stock even if the following catalog read fails.
+        setCatalog([]);
         localStorage.removeItem(prefix+receipt.request_id);
         setPending(readPending(prefix));
         setMsg("Synced "+receipt.request_id.slice(0,8)+". See Past Bills for the final invoice.");
@@ -57,7 +59,11 @@ function Counter({user}:{user:string}) {
     const el=dialog.current!;
     const show=()=>{if(!el.open)el.showModal();void refresh();};
     const offline=()=>setOnline(false);
-    const update=(event:StorageEvent)=>{if(event.key?.startsWith(prefix))void refresh();};
+    const update=(event:StorageEvent)=>{
+      if(event.key!==null&&!event.key.startsWith(prefix))return;
+      if(event.newValue===null)setCatalog([]);
+      void refresh();
+    };
     const timer=setTimeout(refresh,0);
     window.addEventListener("online",refresh);
     window.addEventListener("offline",offline);
@@ -85,7 +91,8 @@ function Counter({user}:{user:string}) {
     setCart(line?cart.map(r=>r.id===item.id?{...r,qty}:r).filter(r=>r.qty>0):[...cart,{...item,qty}]);
   }
   function save(){
-    if(!cart.length||busy)return;
+    if(!cart.length||busy||syncing.current||!catalog.length)return;
+    if(cart.some(r=>catalog.find(i=>i.id===r.id)?.mrp!==r.mrp))return setMsg("Price changed. Remove and re-add the affected part.");
     if(cart.some(r=>r.qty>available(r.id)))return setMsg("Stock changed. Please check quantities.");
     const receipt:Receipt={request_id:crypto.randomUUID(),operator:user,payment_mode:payment,
       bill_date:isoDate(formatDate(new Date())),received:total,
@@ -115,6 +122,8 @@ function Counter({user}:{user:string}) {
         <button className="text-red-700 underline" disabled={busy} onClick={()=>{
           if(confirm("Check Past Bills first. Remove this local receipt permanently? This will not reverse any synced bill.")){
             localStorage.removeItem(prefix+r.request_id);setPending(readPending(prefix));setError("");
+            setCatalog([]);
+            void refresh();
           }
         }}>Remove from device</button>
       </details>)}
@@ -125,7 +134,7 @@ function Counter({user}:{user:string}) {
           <button className="btn-secondary" onClick={()=>adjust(r,1)}>+</button></div></div>)}
       <div className="flex gap-2">
         <select aria-label="Paid by" className="input !w-auto" value={payment} onChange={e=>setPayment(e.target.value==="cash"?"cash":"upi")}><option value="cash">Cash</option><option value="upi">UPI</option></select>
-        <button className="btn-primary flex-1" disabled={!cart.length||busy} onClick={save}>Save paid bill · {rupees(total)}</button>
+        <button className="btn-primary flex-1" disabled={!cart.length||busy||!catalog.length} onClick={save}>Save paid bill · {rupees(total)}</button>
       </div>
     </dialog>
   </>;

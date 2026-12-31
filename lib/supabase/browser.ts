@@ -4,17 +4,24 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 let client: SupabaseClient | null = null;
 
 // Keep caller cancellation and bound a stalled connection. Writes are never automatically replayed here.
-function boundedFetch(input: RequestInfo | URL, init?: RequestInit, timeout = 45000) {
+export function boundedFetch(input: RequestInfo | URL, init?: RequestInit, timeout = 45000) {
+  const upstream = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  // Native signals stay attached to streamed bodies after headers arrive.
+  if (typeof AbortSignal.any === "function" && typeof AbortSignal.timeout === "function") {
+    const deadline = AbortSignal.timeout(timeout);
+    return fetch(input,{...init,signal:upstream ? AbortSignal.any([upstream,deadline]) : deadline});
+  }
+  // Older mobile browsers lack signal composition. Bound the listener lifetime too.
   const controller = new AbortController();
   const abort = () => controller.abort();
-  const upstream = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-  if (upstream?.aborted) abort();
-  else upstream?.addEventListener("abort",abort,{once:true});
   const timer = setTimeout(abort,timeout);
-  return fetch(input,{...init,signal:controller.signal}).finally(()=>{
+  controller.signal.addEventListener("abort",()=>{
     clearTimeout(timer);
     upstream?.removeEventListener("abort",abort);
-  });
+  },{once:true});
+  if(upstream?.aborted) abort();
+  else upstream?.addEventListener("abort",abort,{once:true});
+  return fetch(input,{...init,signal:controller.signal});
 }
 
 /** Browser Supabase client (anon key, user session in localStorage; RLS enforces access). */

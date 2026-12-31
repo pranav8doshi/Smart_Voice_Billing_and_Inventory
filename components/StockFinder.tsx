@@ -90,8 +90,13 @@ function FinderDialog({ owner,pick,close }: {owner:boolean; pick?: (s:Stock)=>vo
     <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-bold">{item ? item.brand+" · "+item.description : "Find stock"}</h2>
       <button className="btn-secondary" onClick={close}>Close</button></div>
     {error ? <p role="alert">{error}</p> : !rows ? <p>Loading…</p> :
-      item ? <ItemDetails item={item} back={()=>setItem(undefined)} saved={next=>{setRows(rows.map(r=>r.id===next.id?next:r));setItem(next);}}/> :
-      <Finder rows={rows} pick={r=>{if(pick){pick(r);close();} else if(owner) setItem(r); else setError([r.description,"Rack "+(r.rack_location||"unassigned"),r.qty+" left"].join(" · "));}}/>}
+      owner && item ? <ItemDetails key={item.id} item={item} back={()=>setItem(undefined)} saved={next=>{
+        setRows(current=>current?.map(r=>r.id===next.id?next:r));
+        setItem(current=>current?.id===next.id?next:current);
+      }}/> : <>
+        {item && <p role="status">Rack {item.rack_location || "unassigned"} · {item.qty} left</p>}
+        <Finder rows={rows} pick={r=>{if(pick){pick(r);close();} else setItem(r);}}/>
+      </>}
   </dialog>;
 }
 
@@ -113,11 +118,11 @@ function ItemDetails({item,back,saved}:{item:Stock;back:()=>void;saved:(r:Stock)
     finally {setBusy(false);}
   }
   return <>
-    <button className="underline" onClick={back}>← Find another part</button>
-    <div className="grid grid-cols-2 gap-2">
+    <button className="underline" disabled={busy} onClick={back}>← Find another part</button>
+    <fieldset disabled={busy} className="grid grid-cols-2 gap-2">
       <label>Rack / shelf<input className="input" maxLength={80} value={rack} onChange={e=>setRack(e.target.value)}/></label>
       <label>Barcode<input className="input" maxLength={96} value={code} onChange={e=>setCode(e.target.value)}/></label>
-    </div>
+    </fieldset>
     <button className="btn-primary" disabled={busy} onClick={save}>Save rack and barcode</button>
     {msg && <p role="status">{msg}</p>}
     {data && <>

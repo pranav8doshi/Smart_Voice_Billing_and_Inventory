@@ -7,7 +7,7 @@ export const BILL_FORMATS = {
 } as const;
 
 export function billUploadLimit(mime: string) {
-  return mime === "application/pdf" ? MAX_DOCUMENT_BYTES : MAX_PHOTO_BYTES;
+  return mime.split(";")[0].trim().toLowerCase() === "application/pdf" ? MAX_DOCUMENT_BYTES : MAX_PHOTO_BYTES;
 }
 
 // Check container headers independently of browser-supplied names and MIME labels.

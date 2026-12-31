@@ -40,13 +40,18 @@
     "dotenv": "^18.0.10",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "jsdom": "^31.3.0",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "archiver-node": { "minimatch": "11.0.31" },
-    "readdir-glob": { "minimatch": "11.0.31" }
+    "archiver-node": {
+      "minimatch": "11.0.31"
+    },
+    "readdir-glob": {
+      "minimatch": "11.0.31"
+    }
   }
 }

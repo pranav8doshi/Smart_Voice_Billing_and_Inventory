@@ -50,6 +50,19 @@ export function AccountSecurity() {
     try {
       const auth = supabaseBrowser().auth;
       if (kind === "start") {
+        const factors = await auth.mfa.listFactors();
+        if (factors.error) throw factors.error;
+        if (factors.data.totp.length) {
+          setMessage("Two-step login is already enabled.");
+          reload();
+          return;
+        }
+        const unfinished = factors.data.all.filter(f => f.factor_type === "totp" && f.status === "unverified");
+        if (unfinished.length && !confirm("Restart unfinished authenticator setup? Earlier unverified QR codes will stop working.")) return;
+        for (const pending of unfinished) {
+          const result = await auth.mfa.unenroll({ factorId: pending.id });
+          if (result.error) throw result.error;
+        }
         const { data, error } = await auth.mfa.enroll({ factorType: "totp", issuer: "Vinod Auto Parts" });
         if (error) throw error;
         setSetup({ id: data.id, qr: data.totp.qr_code, secret: data.totp.secret });
@@ -64,7 +77,12 @@ export function AccountSecurity() {
         const { error } = await auth.mfa.unenroll({ factorId });
         if (error) throw error;
         setSetup(null);
-        if (kind === "remove") await auth.refreshSession();
+        if (kind === "remove") {
+          const result = await auth.refreshSession();
+          if (result.error) {
+            setMessage("Two-step login was removed. Sign in again to refresh your session.");
+          }
+        }
         reload();
       }
     } catch {

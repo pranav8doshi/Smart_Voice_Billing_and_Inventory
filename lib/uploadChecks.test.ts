@@ -18,6 +18,7 @@ it.each([
 
 it("keeps document and image limits separate", () => {
   expect(billUploadLimit("application/pdf")).toBe(MAX_DOCUMENT_BYTES);
+  expect(billUploadLimit("Application/PDF; version=1.7")).toBe(MAX_DOCUMENT_BYTES);
   expect(billUploadLimit("image/jpeg")).toBe(MAX_PHOTO_BYTES);
   expect(matchesContainer(Buffer.from("RIFF1234WAVE"), "image/webp")).toBe(false);
   expect(matchesContainer(Buffer.from("%PDF-1.7"), "image/jpeg")).toBe(false);
