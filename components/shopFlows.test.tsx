@@ -3,6 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { StockFinder } from "./StockFinder";
+import { DashboardRows } from "./DashboardRows";
 import { OfflineCounter } from "./OfflineCounter";
 import { AccountSecurity } from "./AccountSecurity";
 import { AppHeader } from "./AppHeader";
@@ -42,6 +43,25 @@ afterEach(async () => {
   localStorage.clear();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it("previews five rows and expands each dashboard list independently", async () => {
+  const list = (count: number, filter = "all") => (
+    <DashboardRows key={filter} rows={Array.from({ length: count }, (_, i) => i + 1)}>
+      {rows => <output>{rows.join(",")}</output>}
+    </DashboardRows>
+  );
+  await mount(<>{list(6)}{list(7, "other")}{list(5, "short")}</>);
+  const visible = () => Array.from(document.querySelectorAll("output"), el => el.textContent);
+  expect(document.querySelectorAll("button")).toHaveLength(2);
+  expect(visible()[0]).toBe("1,2,3,4,5");
+  await click("Show all 6");
+  expect(visible()).toEqual(["1,2,3,4,5,6", "1,2,3,4,5", "1,2,3,4,5"]);
+  await click("Show fewer");
+  expect(visible()[0]).toBe("1,2,3,4,5");
+  await click("Show all 6");
+  await mount(<>{list(6, "low")}</>);
+  expect(button("Show all 6").getAttribute("aria-expanded")).toBe("false");
 });
 
 it("hides scan controls and an empty online counter even on refresh failure",async()=>{

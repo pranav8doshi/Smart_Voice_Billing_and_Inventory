@@ -1,4 +1,5 @@
 "use client";
+import { DashboardRows } from "./DashboardRows";
 import { useEffect,useState } from "react";
 
 import { dateTime,formatDate,isoDate,rupees } from "@/lib/format";
@@ -67,10 +68,12 @@ function Planning({ageing}:{ageing:boolean}){
     </label>
     <p className="text-slate-600">{ageing?"Age starts at the last sale or item creation if never sold.":"Based on 30 days of sales, rounded up to at least your minimum level, less stock on hand."}</p>
     <p className="font-semibold">{list.length} parts · {ageing?"Stock cost":"Estimated order cost"} {rupees(list.reduce((v,r)=>v+(r.cost??0)*(ageing?r.qty:orderQty(r,days)),0))} {list.some(r=>r.cost==null)&&" (excludes unknown costs)"}</p>
-    <div className="max-h-96 divide-y overflow-auto">{list.map(r=><div key={r.id} className="flex items-center justify-between gap-3 py-2">
-      <div>{r.name} {r.part}<small className="block">{r.rack&&"Rack "+r.rack+" · "}{r.qty} left · {ageing?(r.last?"Last sold "+dateTime(r.last):"Never sold"):r.sold+" sold in 30 days"}</small></div>
-      <b className="shrink-0 text-emerald-800">{ageing?r.age+" days":"Order "+orderQty(r,days)}</b>
-    </div>)}</div>
+    <DashboardRows key={ageing ? "age"+age : "days"+days} rows={list}>{visible => (
+      <div className="divide-y">{visible.map(r=><div key={r.id} className="flex items-center justify-between gap-3 py-2">
+        <div>{r.name} {r.part}<small className="block">{r.rack&&"Rack "+r.rack+" · "}{r.qty} left · {ageing?(r.last?"Last sold "+dateTime(r.last):"Never sold"):r.sold+" sold in 30 days"}</small></div>
+        <b className="shrink-0 text-emerald-800">{ageing?r.age+" days":"Order "+orderQty(r,days)}</b>
+      </div>)}</div>
+    )}</DashboardRows>
   </div>;
 }
 
