@@ -8,6 +8,10 @@ updates:
       timezone: Asia/Kolkata
       time: "08:00"
     open-pull-requests-limit: 4
+    # Revisit this upper bound when upgrading eslint-config-next beyond 16.5.1.
+    ignore:
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
     groups:
       compatible-updates:
         update-types: [minor, patch]
