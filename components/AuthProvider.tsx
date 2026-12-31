@@ -156,6 +156,10 @@ function ShopSession({children}:{children:ReactNode}) {
           <p className="text-sm leading-6 text-slate-600">Open your authenticator app and enter the current code for {SHOP_NAME}.</p>
         </div>
         <AuthenticatorCode key={challenge.id} factorId={challenge.id} />
+        <details className="text-left text-sm text-slate-600">
+          <summary className="cursor-pointer font-medium">Lost your authenticator?</summary>
+          <p className="mt-2">Restore your saved setup key in your authenticator app. If you have no backup or signed-in device, ask the Supabase project administrator to verify your identity and reset your factor. A password reset alone will not remove it.</p>
+        </details>
         <button className="min-h-12 w-full text-sm font-medium text-emerald-800" onClick={() => supabaseBrowser().auth.signOut({ scope: "local" })}>Back to login</button>
       </div>
     </FullScreen>

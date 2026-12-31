@@ -26,7 +26,7 @@ const nextConfig: NextConfig = {
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "X-Frame-Options", value: "DENY" },
         { key: "Referrer-Policy", value: "no-referrer" },
-        { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=()" },
+        { key: "Permissions-Policy", value: `camera=(${process.env.NEXT_PUBLIC_STOCK_SCANNING==="true"?"self":""}), microphone=(self), geolocation=(), payment=()` },
         { key: "Content-Security-Policy", value: policy },
         { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
         { key: "Cross-Origin-Resource-Policy", value: "same-origin" },

@@ -14,7 +14,7 @@ const { rpc, signOut, mfa } = vi.hoisted(() => ({
   rpc: vi.fn(), signOut: vi.fn(),
   mfa: { listFactors: vi.fn(), unenroll: vi.fn(), enroll: vi.fn(), challengeAndVerify:vi.fn() },
 }));
-vi.mock("@/lib/supabase/browser", () => ({ supabaseBrowser: () => ({ rpc, auth: { mfa } }) }));
+vi.mock("@/lib/supabase/browser", () => ({ supabaseBrowser: () => ({ rpc, auth: { mfa,signOut,refreshSession:async()=>({error:null}) } }) }));
 vi.mock("./AuthProvider", () => ({ useAuth: () => ({
   profile: { user_id: "staff", name: "Test Staff", role: "staff" }, session: { user: {} }, signOut,
 }) }));
@@ -41,9 +41,24 @@ afterEach(async () => {
   document.body.replaceChildren();
   localStorage.clear();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+it("hides scan controls and an empty online counter even on refresh failure",async()=>{
+  rpc.mockRejectedValueOnce(new Error("unavailable"));
+  await mount(<><StockFinder owner/><StockFinder/><OfflineCounter/></>);
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10));});
+  expect(button("History")).toBeUndefined();
+  expect(button("Find rack")).toBeUndefined();
+  expect(button("Counter")).toBeUndefined();
+  await click("Refresh stock");
+  expect(button("Camera")).toBeUndefined();
+  await click("Belt");
+  expect(button("Counter")).toBeDefined();
 });
 
 it("lets staff look up consecutive racks without exposing owner controls", async () => {
+  vi.stubEnv("NEXT_PUBLIC_STOCK_SCANNING","true");
   await mount(<StockFinder />);
   await click("Find rack");
   await click("Belt");
@@ -54,6 +69,7 @@ it("lets staff look up consecutive racks without exposing owner controls", async
 });
 
 it("keeps manual barcode lookup usable when camera scanning is unavailable", async () => {
+  vi.stubEnv("NEXT_PUBLIC_STOCK_SCANNING","true");
   await mount(<StockFinder />);
   await click("Find rack");
   await click("Camera");
@@ -69,6 +85,7 @@ it("keeps manual barcode lookup usable when camera scanning is unavailable", asy
 });
 
 it("locks the part until a pending label write completes and resets fields on selection", async () => {
+  vi.stubEnv("NEXT_PUBLIC_STOCK_SCANNING","true");
   await mount(<StockFinder owner />);
   await click("History");
   await click("Belt");
@@ -128,8 +145,49 @@ it("does not reset a factor verified from another tab during setup", async () =>
   await click("Set up two-step");
   expect(mfa.unenroll).not.toHaveBeenCalled();
   expect(mfa.enroll).not.toHaveBeenCalled();
-  expect(button("Turn off two-step")).toBeUndefined();
-  expect(document.body.textContent).toContain("required for owners");
+  expect(button("Turn off two-step")).toBeDefined();
+  expect(document.body.textContent).toContain("Two-step login is enabled.");
+});
+
+it("keeps the previous authenticator until the new code is verified",async()=>{
+  mfa.listFactors.mockResolvedValue({data:{totp:[{id:"old"}],all:[]}});
+  mfa.enroll.mockResolvedValue({data:{id:"replacement",totp:{qr_code:"data:,fixture"}}});
+  mfa.challengeAndVerify.mockResolvedValueOnce({error:{status:422}}).mockResolvedValueOnce({error:null});
+  mfa.unenroll.mockResolvedValue({error:null});
+  await mount(<AccountSecurity staff/>);
+  await click("Replace authenticator");
+  for(const code of ["123456","234567"]){
+    expect(mfa.unenroll).not.toHaveBeenCalled();
+    await act(async()=>{
+      const input=document.querySelector("input")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(input,code);
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    await click("Verify code");
+  }
+  expect(mfa.challengeAndVerify).toHaveBeenCalledWith({factorId:"replacement",code:"234567"});
+  expect(mfa.unenroll).toHaveBeenCalledWith({factorId:"old"});
+});
+
+it("requires a fresh code before authorizing removal and signing out other sessions",async()=>{
+  mfa.listFactors.mockResolvedValue({data:{totp:[{id:"active"}],all:[]}});
+  signOut.mockResolvedValue({error:null});
+  mfa.unenroll.mockResolvedValue({error:null});
+  mfa.challengeAndVerify.mockResolvedValueOnce({error:{status:422}}).mockResolvedValueOnce({error:null});
+  await mount(<AccountSecurity/>);
+  await click("Turn off");
+  for(const code of ["123456","234567"]){
+    expect(mfa.unenroll).not.toHaveBeenCalled();
+    await act(async()=>{
+      const input=document.querySelector("input")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(input,code);
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    await click("Verify code");
+  }
+  expect(signOut).toHaveBeenCalledWith({scope:"others"});
+  expect(rpc).toHaveBeenCalledWith("set_mfa_preference",{allow_password_only:true});
+  expect(mfa.unenroll).toHaveBeenCalledWith({factorId:"active"});
 });
 
 it("switches setup methods without re-enrollment and supports pasted codes and retries",async()=>{
