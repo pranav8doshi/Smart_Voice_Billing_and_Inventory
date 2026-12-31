@@ -5,6 +5,7 @@ import { SecurityAlerts } from "@/components/SecurityAlerts";
 import { useAuth } from "@/components/AuthProvider";
 import { Icon } from "@/components/Icon";
 import { PasswordForm } from "@/components/PasswordControls";
+import { TeamEmail } from "@/components/TeamEmail";
 
 export default function SecurityPage(){
   const {profile}=useAuth();
@@ -15,6 +16,7 @@ export default function SecurityPage(){
         <h1 className="page-title flex items-center gap-2 !px-0"><Icon name="shield" className="text-emerald-700"/> Security</h1>
         <span className="text-sm text-slate-600">{profile.name} · {owner?"Owner":"Staff"}</span>
       </div>
+      <TeamEmail key={profile.user_id} userId={profile.user_id} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <AccountSecurity key={profile.user_id} staff={!owner} />
         <PasswordForm key={"password-"+profile.user_id} userId={profile.user_id}/>

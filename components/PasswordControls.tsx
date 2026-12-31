@@ -58,7 +58,7 @@ export function ForgotPassword({email,back}:{email:string;back:()=>void}) {
   </form>;
 }
 
-function PasswordField({label,value,onChange,busy,current=false}:{
+export function PasswordField({label,value,onChange,busy,current=false}:{
   label:string; value:string; onChange:(value:string)=>void; busy:boolean; current?:boolean;
 }){
   const id=useId();

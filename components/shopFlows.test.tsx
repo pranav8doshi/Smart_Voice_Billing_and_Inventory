@@ -4,6 +4,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { StockFinder } from "./StockFinder";
 import { DashboardRows } from "./DashboardRows";
+import { EditUser } from "./EditUser";
+import { TeamEmail } from "./TeamEmail";
+import { apiFetch } from "@/lib/supabase/browser";
 import { OfflineCounter } from "./OfflineCounter";
 import { AccountSecurity } from "./AccountSecurity";
 import { AppHeader } from "./AppHeader";
@@ -15,7 +18,8 @@ const { rpc, signOut, mfa } = vi.hoisted(() => ({
   rpc: vi.fn(), signOut: vi.fn(),
   mfa: { listFactors: vi.fn(), unenroll: vi.fn(), enroll: vi.fn(), challengeAndVerify:vi.fn() },
 }));
-vi.mock("@/lib/supabase/browser", () => ({ supabaseBrowser: () => ({ rpc, auth: { mfa,signOut,refreshSession:async()=>({error:null}) } }) }));
+const { getUser, updateUser } = vi.hoisted(() => ({ getUser: vi.fn(), updateUser: vi.fn() }));
+vi.mock("@/lib/supabase/browser", () => ({ apiFetch: vi.fn(), supabaseBrowser: () => ({ rpc, auth: { getUser,updateUser,mfa,signOut,refreshSession:async()=>({error:null}) } }) }));
 vi.mock("./AuthProvider", () => ({ useAuth: () => ({
   profile: { user_id: "staff", name: "Test Staff", role: "staff" }, session: { user: {} }, signOut,
 }) }));
@@ -29,6 +33,7 @@ const button = (text: string) => Array.from(document.querySelectorAll("button"))
 const click = (text: string) => act(async () => { button(text).click(); });
 beforeEach(() => {
   vi.resetAllMocks();
+  getUser.mockResolvedValue({ data: { user: { id: "staff" } } });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("crypto", webcrypto);
   vi.stubGlobal("confirm", vi.fn(() => true));
@@ -43,6 +48,72 @@ afterEach(async () => {
   localStorage.clear();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it("identifies the member being edited without prompting for their credentials", async () => {
+  const member = { name: "Member", email: "member@example.test", role: "owner" as const, user_id: "target", disabled: false };
+  await mount(<EditUser user={member} isMe={false} isLastOwner={false} onSaved={vi.fn()} onClose={vi.fn()} />);
+  expect(document.body.textContent).toContain("Enter your password to edit Member’s account.");
+  expect(document.body.textContent).not.toContain(member.email);
+  expect(document.querySelector("input")?.type).toBe("password");
+  await click("Show");
+  expect(document.querySelector("input")?.type).toBe("text");
+  await click("Hide");
+  expect(document.querySelector("input")?.type).toBe("password");
+});
+
+it("checks the signed-in owner's password first and reviews email changes before saving", async () => {
+  const saved = vi.fn();
+  const member = { name: "Member", email: "old@example.test", role: "owner" as const, user_id: "target", disabled: false };
+  const api = vi.mocked(apiFetch);
+  api.mockResolvedValueOnce(Response.json({ error: "Incorrect password" }, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ proof: "temporary" }))
+    .mockResolvedValueOnce(Response.json({ ok: true }));
+  await mount(<EditUser user={member} isMe isLastOwner onSaved={saved} onClose={vi.fn()} />);
+  async function enter(value: string) {
+    const input = document.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  expect(button("Change name")).toBeUndefined();
+  expect(document.querySelector("#edit-title")?.textContent).toBe("Verify your identity");
+  expect(document.body.textContent).toContain("Enter your password to edit your account.");
+  await enter("wrong");
+  await click("Verify");
+  expect(document.body.textContent).toContain("Incorrect password");
+  expect(button("Change email")).toBeUndefined();
+  await enter("correct");
+  await click("Verify");
+  expect(document.querySelector("#edit-title")?.textContent).toBe("Edit details");
+  expect(button("Remove owner rights").disabled).toBe(true);
+  const passwordLink = document.querySelector('a[href="/security#password"]');
+  expect(passwordLink?.textContent).toContain("Change password");
+  expect(passwordLink?.querySelector("svg")).toBeTruthy();
+  expect(passwordLink?.parentElement?.lastElementChild).toBe(passwordLink);
+  expect(passwordLink?.className).toBe(button("Change email ID").className);
+  await click("Change email ID");
+  await enter("new@example.test");
+  await click("Save");
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(saved).not.toHaveBeenCalled();
+  getUser.mockResolvedValue({ data: { user: { id: member.user_id, email: member.email } } });
+  updateUser.mockResolvedValue({ error: null });
+  await click("Confirm");
+  expect(JSON.parse(String(api.mock.calls[2][1]?.body))).toEqual({ user_id: "target", email: "new@example.test", proof: "temporary" });
+  expect(updateUser).toHaveBeenCalledWith({ email: "new@example.test" }, expect.anything());
+  expect(saved).toHaveBeenCalledOnce();
+});
+
+it("lets the recipient decline an email change without changing their login", async () => {
+  const request = { from: "old@example.test", to: "new@example.test", expires: Date.now() + 60000 };
+  getUser.mockResolvedValue({ data: { user: { id: "staff", email: request.from, app_metadata: { team_email_request: request } } } });
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ ok: true }));
+  await mount(<TeamEmail userId="staff" />);
+  await click("Decline");
+  expect(updateUser).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("declined");
 });
 
 it("previews five rows and expands each dashboard list independently", async () => {

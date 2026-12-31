@@ -1,10 +1,9 @@
 "use client";
 import { PASSWORD_HINT, passwordError } from "@/lib/validation";
 import { dateTime, formatDate } from "@/lib/format";
-import { Icon } from "@/components/Icon";
+import { EditUser } from "@/components/EditUser";
 import { useEffect, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
-import Link from "next/link";
 import { useAuth } from "@/components/AuthProvider";
 import { apiFetch } from "@/lib/supabase/browser";
 
@@ -24,10 +23,7 @@ export default function SettingsPage() {
   return (
     <OwnerOnly>
       <div className="space-y-4 px-4 pb-6">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="page-title !px-0">Manage Team</h1>
-          <Link href="/security" className="btn-secondary">Security</Link>
-        </div>
+        <h1 className="page-title !px-0">Manage Team</h1>
         <Users />
       </div>
     </OwnerOnly>
@@ -156,133 +152,5 @@ function Users() {
           onSaved={(text) => { setEditing(null); setMsg({ ok: true, text }); setReload((n) => n + 1); }} />
       )}
     </>
-  );
-}
-
-function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
-  user: User; isMe: boolean; isLastOwner: boolean; onClose: () => void; onSaved: (msg: string) => void;
-}) {
-  const [name, setName] = useState(user.name);
-  const [password, setPassword] = useState("");
-  const [confirmRole, setConfirmRole] = useState<null | "owner" | "staff">(null);
-  const [myPassword, setMyPassword] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function call(path: string, method: string, body: Record<string, unknown>, doneText: string) {
-    setErr(null);
-    setBusy(true);
-    if (!myPassword) { setBusy(false); setErr("Enter your own password to confirm."); return false; }
-    setMyPassword("");
-    setPassword("");
-    const confirmation = path === "/api/users/role" ? {} : { currentPassword: myPassword };
-    try {
-      const error = await saveTeamChange(path, method, { user_id: user.user_id, ...confirmation, ...body });
-      if (error) {
-        setErr(error);
-        return false;
-      }
-    } catch {
-      setErr(uncertainSave);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-    onSaved(doneText);
-    return true;
-  }
-
-  function save() {
-    const body: Record<string, unknown> = {};
-    if (!name.trim()) return setErr("Enter a name.");
-    if (name.trim() !== user.name) body.name = name.trim();
-    if (user.role === "staff" && password) {
-      const issue = passwordError(password);
-      if (issue) return setErr(issue);
-      body.password = password;
-    }
-    if (Object.keys(body).length === 0) return onClose();
-    call("/api/users", "PATCH", body, `Saved changes for ${name.trim() || user.name}.`);
-  }
-
-  function changeRole() {
-    if (!confirmRole) return;
-    if (!myPassword) return setErr("Enter your own password to confirm.");
-    call("/api/users/role", "POST", { role: confirmRole, password: myPassword },
-      confirmRole === "owner" ? `${user.name} is now an owner.` : `${user.name} is now staff.`)
-      .then((ok) => { if (ok && isMe) window.location.reload(); }); // you just became staff → reload into staff view
-  }
-
-  return (
-    <div className="fixed inset-0 z-30 flex items-end bg-black/40 lg:items-center lg:justify-center" onClick={onClose}>
-      <div className="max-h-[92dvh] w-full space-y-3 overflow-y-auto rounded-t-3xl bg-white lg:max-w-2xl lg:rounded-3xl p-5 pb-8" onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-semibold">Edit {user.role} · {user.email}</h2>
-        <label className="block text-sm">Name
-          <input className="input mt-1" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        {isMe && <Link href="/security#password" onClick={onClose} className="inline-flex min-h-12 items-center text-sm font-semibold text-emerald-800 underline underline-offset-4">Change your password in Security</Link>}
-        {user.role === "staff" && <label className="block text-sm">New password (leave empty to keep)
-          <input className="input mt-1" type="password" autoComplete="new-password" minLength={15} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password" />
-          <span className="text-xs text-slate-600">{PASSWORD_HINT}</span>
-        </label>}
-        <label className="block text-sm">Your current password to confirm changes
-          <input className="input mt-1" type="password" autoComplete="current-password"
-            value={myPassword} onChange={e => setMyPassword(e.target.value)} />
-        </label>
-        <div className="flex gap-2">
-          <button className="btn-secondary flex-1" onClick={onClose}>Cancel</button>
-          <button className="btn-primary flex-1" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</button>
-        </div>
-
-        {/* Role: make owner / remove owner rights (password-confirmed) */}
-        <div className="space-y-2 border-t border-slate-100 pt-3">
-          {confirmRole ? (
-            <div className="space-y-2 rounded-xl bg-amber-50 p-3">
-              <p className="text-sm">
-                {confirmRole === "owner"
-                  ? <>Make <b>{user.name}</b> an <b>owner</b>? They will be able to change prices and stock, see the Dashboard and manage logins. You stay an owner.</>
-                  : <>Remove owner rights from <b>{user.name}</b>{isMe ? " (yourself)" : ""}? They become staff.</>}
-                {" "}This account must sign in again on all devices after the change.
-              </p>
-              <div className="flex gap-2">
-                <button className="btn-secondary flex-1" onClick={() => { setConfirmRole(null); setMyPassword(""); setErr(null); }}>Back</button>
-                <button className={`${confirmRole === "owner" ? "btn-primary" : "btn-danger"} flex-1`} onClick={changeRole} disabled={busy}>
-                  {busy ? "Saving…" : "Confirm"}
-                </button>
-              </div>
-            </div>
-          ) : user.role === "staff" ? (
-            <button className="btn-secondary w-full" disabled={busy || user.disabled} onClick={() => setConfirmRole("owner")}>
-              <Icon name="crown" size={18} /> Make owner
-            </button>
-          ) : (
-            <>
-              <button className="btn-secondary w-full" disabled={busy || isLastOwner} onClick={() => setConfirmRole("staff")}>
-                Remove owner rights (make staff)
-              </button>
-              {isLastOwner && <p className="text-xs text-slate-500">This is the only owner. Make someone else owner first.</p>}
-            </>
-          )}
-        </div>
-
-        {/* Disable / enable: staff only */}
-        {user.role === "staff" && !confirmRole && (
-          user.disabled ? (
-            <button className="btn-secondary w-full" disabled={busy}
-              onClick={() => call("/api/users", "PATCH", { disabled: false }, `${user.name} can log in again.`)}>
-              Enable login
-            </button>
-          ) : (
-            <button className="btn-danger w-full" disabled={busy}
-              onClick={() => window.confirm(`Disable ${user.name}? They will not be able to log in or make bills.`)
-                && call("/api/users", "PATCH", { disabled: true }, `${user.name} is disabled.`)}>
-              Disable login
-            </button>
-          )
-        )}
-        {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-        {user.role === "staff" && <p className="text-xs text-slate-500">Disabled staff keep their past bills in history.</p>}
-      </div>
-    </div>
   );
 }

@@ -1,6 +1,7 @@
 import { passwordError } from "@/lib/validation";
 import { z } from "zod";
 import { confirmOwner } from "@/lib/server/ownerPassword";
+import { requireEditProof } from "@/lib/server/teamEdit";
 import { screenPassword } from "@/lib/passwordScreen";
 import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
 
@@ -19,11 +20,12 @@ const CreateBody = z.object({
 });
 
 const PatchBody = z.object({
-  currentPassword: z.string().min(1).max(256),
   user_id: z.string().uuid(),
   name: z.string().trim().min(1).max(60).optional(),
   password: NewPassword.optional(),
+  email: z.string().trim().toLowerCase().max(254).email().optional(),
   disabled: z.boolean().optional(),
+  proof: z.string().min(1).max(128).optional(),
 });
 
 async function verifyNewPassword(password: string) {
@@ -100,7 +102,22 @@ export async function PATCH(req: Request) {
     if (prof.role === "owner" && body.password) {
       throw new HttpError(403, "Owners must change their own password in Security.");
     }
-    await confirmOwner(caller.id, body.currentPassword);
+    requireEditProof(req, caller.id, body.user_id, body.proof ?? "");
+    if (body.email) {
+      if (body.name || body.password || body.disabled !== undefined)
+        throw new HttpError(400, "Request a team member's email change separately.");
+      const { data } = await db.auth.admin.getUserById(body.user_id);
+      if (!data.user?.email || data.user.email === body.email) throw new HttpError(400, "Enter a different email address.");
+      // Only the account holder can initiate the actual email update through Supabase Auth.
+      if (body.user_id === caller.id) return Response.json({ ok: true, self: true });
+      const { error } = await db.auth.admin.updateUserById(body.user_id, {
+        app_metadata: { team_email_request: {
+          from: data.user.email, to: body.email, expires: Date.now() + 86400000,
+        } },
+      });
+      if (error) throw new HttpError(400, "Could not request an email change.");
+      return Response.json({ ok: true });
+    }
     if (body.password) await verifyNewPassword(body.password);
     if (prof.role === "owner" && body.disabled !== undefined) {
       throw new HttpError(400, "Owners can't be disabled. Remove their owner rights first (they become staff).");
