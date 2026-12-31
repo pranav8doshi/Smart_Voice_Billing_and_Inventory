@@ -6,7 +6,7 @@ import { Icon, Logo } from "./Icon";
 import { APP_NAME, SHOP_NAME } from "@/lib/config";
 import { AuthenticatorCode } from "./AuthenticatorCode";
 import { AccountSecurity } from "./AccountSecurity";
-import { ForgotPassword, ResetPassword, type RecoveryLink } from "./PasswordControls";
+import { ForgotPassword, ResetPassword, recoveryLink, type RecoveryLink } from "./PasswordControls";
 import { recordFailure } from "@/lib/loginWarnings";
 import { clearRecentItems } from "@/lib/recentItems";
 
@@ -27,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const url=new URL(window.location.href);
     const hash=new URLSearchParams(url.hash.slice(1));
     const callback=url.pathname==="/" && (url.searchParams.has("code")||url.searchParams.has("error")||hash.has("error")||hash.get("type")==="recovery");
-    const link=callback?{code:url.searchParams.get("code")??"",flowId:url.searchParams.get("sb_flow_id")??undefined}:null;
+    const link=callback?recoveryLink(url):null;
     let active=true;
     queueMicrotask(()=>{
       if(!active)return;

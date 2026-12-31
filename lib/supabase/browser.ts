@@ -39,7 +39,8 @@ export function supabaseBrowser(): SupabaseClient {
 
 // Only the PKCE verifier crosses tabs. Neither recovery nor password confirmation
 // may replace the shop login, even if a different operator is already signed in.
-export function passwordClient(recovery:boolean) {
+export function passwordClient(recovery:boolean|"link") {
+  const legacy=recovery===true;
   const memory=new Map<string,string>();
   const storage={
     getItem:(k:string)=>k.endsWith("-code-verifier")?localStorage.getItem(k):memory.get(k)??null,
@@ -54,8 +55,8 @@ export function passwordClient(recovery:boolean) {
   };
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,
     (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY??process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!,
-    {auth:{flowType:"pkce",storageKey:recovery?"shop-recovery":"shop-confirm",storage,
-      persistSession:recovery,autoRefreshToken:false,detectSessionInUrl:false},
+    {auth:{flowType:legacy?"pkce":"implicit",storageKey:legacy?"shop-recovery":recovery?"shop-link":"shop-confirm",storage,
+      persistSession:legacy,autoRefreshToken:false,detectSessionInUrl:false},
       global:{fetch:boundedFetch}});
 }
 

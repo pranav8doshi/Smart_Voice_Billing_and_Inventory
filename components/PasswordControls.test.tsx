@@ -2,10 +2,10 @@
 import { act, StrictMode, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ForgotPassword, PasswordForm, ResetPassword } from "./PasswordControls";
+import { ForgotPassword, PasswordForm, ResetPassword, recoveryLink } from "./PasswordControls";
 
 const {auth,confirmAuth,screen}=vi.hoisted(()=>({
-  auth:{getSession:vi.fn(),updateUser:vi.fn(),signOut:vi.fn(),exchangeCodeForSession:vi.fn(),
+  auth:{getSession:vi.fn(),updateUser:vi.fn(),signOut:vi.fn(),exchangeCodeForSession:vi.fn(),setSession:vi.fn(),
     resetPasswordForEmail:vi.fn(),mfa:{listFactors:vi.fn(),challengeAndVerify:vi.fn()}},
   confirmAuth:{signInWithPassword:vi.fn(),signOut:vi.fn()},screen:vi.fn(),
 }));
@@ -39,6 +39,8 @@ beforeEach(()=>{
 afterEach(async()=>{
   await act(async()=>root.unmount());
   document.body.replaceChildren();
+  sessionStorage.clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -76,6 +78,35 @@ it("gives a generic response and uses only the application origin for recovery",
   await click("Send reset link");
   expect(auth.resetPasswordForEmail).toHaveBeenCalledWith(session.user.email,{redirectTo:location.origin+"/"});
   expect(document.body.textContent).toContain("If an account matches");
+});
+
+it("keeps email limits distinct from incorrect passwords and prevents repeated requests",async()=>{
+  vi.useFakeTimers();
+  auth.resetPasswordForEmail.mockResolvedValue({error:{status:429,code:"over_email_send_rate_limit"}});
+  await mount(<ForgotPassword email={session.user.email} back={vi.fn()}/>);
+  await click("Send reset link");
+  expect(document.body.textContent).toContain("sending limit");
+  await click("Retry in");
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+  await act(async()=>{vi.advanceTimersByTime(61000);});
+  expect(document.body.textContent).toContain("Send reset link");
+});
+
+it("accepts a new email link without the original browser and still requires MFA",async()=>{
+  const link=recoveryLink(new URL("https://example.test/#type=recovery&access_token=test&refresh_token=sample"));
+  auth.setSession.mockResolvedValue({data:{session}});
+  auth.mfa.listFactors.mockResolvedValue({data:{totp:[{id:"factor"}]}});
+  await mount(<ResetPassword link={link}/>);
+  expect(auth.setSession).toHaveBeenCalledTimes(1);
+  expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Verify your authenticator");
+  expect(document.querySelector('input[type="password"]')).toBeNull();
+});
+
+it("rejects incomplete or unrelated email links",()=>{
+  for(const hash of ["type=recovery&access_token=test","type=signup&access_token=test&refresh_token=sample","type=recovery&error=expired"]){
+    expect(recoveryLink(new URL("https://example.test/#"+hash))).toEqual({code:""});
+  }
 });
 
 it.each([null,"signup"])("rejects invalid and non-recovery callbacks (%s)",async redirectType=>{
