@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { Icon } from "./Icon";
+import { SecurityAlerts } from "./SecurityAlerts";
 import { APP_NAME, APP_SHORT_NAME, SHOP_NAME } from "@/lib/config";
 
 export function AppHeader() {
@@ -43,6 +44,7 @@ export function AppHeader() {
           <span className="block truncate text-xs leading-4 text-emerald-100">{SHOP_NAME}</span>
         </span>
       </Link>
+      {profile.role==="owner" && <SecurityAlerts key={profile.user_id}/>}
       <button type="button" popoverTarget="account-menu" aria-label="Open profile menu"
         className="ml-auto flex h-11 shrink-0 items-center gap-2 rounded-lg px-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-emerald-300">
         <span className="grid size-8 place-items-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-950">
@@ -72,6 +74,10 @@ export function AppHeader() {
               <Icon name="users" size={18} /> Manage Team
             </Link>
           )}
+          <Link href="/security" onClick={e => e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
+              className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-slate-100">
+            <Icon name="shield" size={18} /> Security
+          </Link>
           {logoutError && <p role="alert" className="px-3 py-2 text-sm text-red-800">
             Logout could not be confirmed. Keep this device secure, reconnect and retry.
           </p>}

@@ -96,9 +96,13 @@ Apply `supabase/migrations/20261215162116_validate_customer_details.sql` after t
 
 New or reset passwords in Manage Team and the recovery script need at least fifteen characters, including one uppercase letter and one special character, within 72 UTF-8 bytes. New passwords are checked against Pwned Passwords using a five-character hash prefix. Existing logins still work. Configure the Supabase Auth project password policy separately for credentials changed outside this app.
 
-Owners can open **Manage Team → My account security** to enable authenticator codes. Store a protected backup of the setup key before verification. Once verified, the database requires a two-step session for that account. A password reset alone does not replace a lost authenticator. For recovery, a trusted project administrator must verify the account holder before removing a lost factor in Supabase.
+After the owner MFA migration, owners must enroll an authenticator before opening shop data. Store a protected backup of the setup key before verification. A password reset alone does not replace a lost authenticator. For recovery, a trusted project administrator must verify the account holder before removing a lost factor in Supabase. Deploy the enrollment UI and security controls before applying the owner MFA requirement.
 
-**My sessions** lists the owner's own sessions. **Sign out other devices** keeps the current one. The failed login warning counts recent attempts in this browser only. Clearing browser storage also clears this warning. Use the Supabase Auth logs for a project-wide investigation.
+Pending quick-counter receipts use AES-GCM with a separate key per login. The browser keeps the key in memory and retrieves it again after authentication. Older pending receipts are encrypted when their operator next opens the app online. Sync outstanding receipts before deleting an account, clearing storage or changing devices. Sign out on shared devices. Encryption does not protect an unlocked session.
+
+Owners can review account changes and password confirmation limits under Security. The header shows recent activity and overdue backups. The daily restore drill reconstructs saved rows in temporary tables and compares values and counts. Monitor the shop-restore-drill job in Supabase Cron. This drill does not recover Auth, Storage, receipt keys or a lost database.
+
+Open **Security** from the account menu on any device. Staff can opt into two-step login. **My sessions** lists only the signed-in person's sessions. **Sign out other devices** keeps the current one. The failed login warning counts recent attempts in this browser only. Clearing browser storage also clears this warning. Use the Supabase Auth logs for a project-wide investigation.
 
 ### Search performance
 
@@ -141,11 +145,11 @@ The production content security policy allows the configured Supabase origin for
 
 ### Daily database snapshots
 
-On hosted Supabase the scheduled job `verified-shop-backup` runs at 02:00 India time and keeps seven verified daily snapshots in `private.shop_archives`. Owners can see the latest verification in Manage Team. Only trusted database administrators can read archive contents. If the latest date is stale, check Supabase Cron run history. After resolving the error, run `select private.backup_shop();` as the database administrator. It skips an already verified day. Environments without pg_cron require a separate scheduler.
+On hosted Supabase the scheduled job `verified-shop-backup` runs at 02:00 India time and keeps seven verified daily snapshots in `private.shop_archives`. Owners can see the latest verification in Security. Only trusted database administrators can read archive contents. If the latest date is stale, check Supabase Cron run history. After resolving the error, run `select private.backup_shop();` as the database administrator. It skips an already verified day. Environments without pg_cron require a separate scheduler.
 
 Each run reads public and private application tables in one snapshot, restores the rows into temporary typed tables and compares all values and counts. The check does not exercise a production cutover. The snapshots do not contain Supabase Auth users, passwords, Storage objects or database roles. They share the project and cannot recover a lost project.
 
-For recovery, first preserve the current database. Use an isolated database with matching migrations, import the selected snapshot into an isolated staging schema, and rebuild the required rows with `jsonb_populate_recordset` using each table's type. Compare counts, invoice totals, stock movements and account balances. Reconcile Auth IDs, generated columns, identity sequences, foreign keys and trigger side effects before any approved production restore.
+For recovery, first preserve the current database. Sync pending receipts before cutover. If that is impossible, a trusted administrator must securely transfer the original receipt_vault keys with the same member IDs before the new service accepts logins. Keep keys out of application archives and logs. Test that pending receipts open before retiring the original database. Use an isolated database with matching migrations, import the selected snapshot into an isolated staging schema, and rebuild the required rows with `jsonb_populate_recordset` using each table's type. Compare counts, invoice totals, stock movements and account balances. Reconcile Auth IDs, generated columns, identity sequences, foreign keys and trigger side effects before any approved production restore.
 
 ### Environment variables
 | Var | Where from |

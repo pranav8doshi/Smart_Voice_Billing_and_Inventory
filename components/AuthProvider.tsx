@@ -5,6 +5,7 @@ import { supabaseBrowser } from "@/lib/supabase/browser";
 import { Icon, Logo } from "./Icon";
 import { APP_NAME, SHOP_NAME } from "@/lib/config";
 import { AuthenticatorCode } from "./AuthenticatorCode";
+import { AccountSecurity } from "./AccountSecurity";
 import { recordFailure } from "@/lib/loginWarnings";
 import { clearRecentItems } from "@/lib/recentItems";
 
@@ -23,6 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [challenge, setChallenge] = useState<{ userId: string; id: string } | null>(null);
+  const [setupUser,setSetupUser] = useState<string | null>(null);
   // Error is tied to the user it happened for, so logging in as someone else never shows a stale error.
   const [profileError, setProfileError] = useState<{ userId: string; message: string } | null>(null);
 
@@ -32,6 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: sub } = sb.auth.onAuthStateChange((event, s) => {
       if (event === "SIGNED_OUT") clearRecentItems();
       if (!s) {
+        setSetupUser(null);
         setChallenge(null);
         setProfile(null);
         setProfileError(null);
@@ -62,6 +65,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
         setChallenge(null);
+        if (!data && !error && !factor) {
+          const setup = await supabaseBrowser().rpc("owner_setup_needed").abortSignal(controller.signal);
+          if (controller.signal.aborted) return;
+          if (setup.data === true) {
+            setProfile(null);
+            setSetupUser(session.user.id);
+            return;
+          }
+        }
+        setSetupUser(null);
         if (error) setProfileError({ userId: session.user.id, message: error.message });
         else if (!data) setProfileError({ userId: session.user.id, message: "Sign in again. If access is still unavailable, ask the owner to check your login." });
         else if (data.disabled) setProfileError({ userId: session.user.id, message: "This login has been disabled by the owner." });
@@ -118,6 +131,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       <h1 className="page-title">Verify your login</h1>
       <AuthenticatorCode factorId={challenge.id} />
       <button className="btn-secondary" onClick={() => supabaseBrowser().auth.signOut({ scope: "local" })}>Back to login</button>
+    </FullScreen>
+  );
+  if (setupUser === session.user.id) return (
+    <FullScreen>
+      <div className="max-w-sm space-y-3">
+        <h1 className="page-title">Owners must set up two-step login</h1>
+        <AccountSecurity key={setupUser} enrollmentOnly />
+        <button className="btn-secondary" onClick={() => supabaseBrowser().auth.signOut({ scope:"local" })}>Back to login</button>
+      </div>
     </FullScreen>
   );
   if (profileError && profileError.userId === session.user.id) {
