@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { loadBill } from "@/lib/loadBill";
 import { useAuth } from "@/components/AuthProvider";
 import { EditBill } from "@/components/bill/EditBill";
+import { BillReport } from "@/components/ShopReports";
 
 export default function BillPage() {
   return <Suspense fallback={<p className="p-6 text-center">Loading…</p>}><BillDetail /></Suspense>;
@@ -48,6 +49,7 @@ function BillDetail() {
   return <>
     {owner && bill.revision != null && <div className="mx-auto max-w-[210mm] px-2 pt-3 print:hidden">
       <button className="btn-secondary w-full" onClick={() => setEditing(true)}>Edit bill</button>
+      <BillReport key={bill.id+"-"+bill.revision} id={bill.id} total={bill.total}/>
     </div>}
     <BillDocument key={bill.id + "-" + bill.revision} bill={bill} />
   </>;

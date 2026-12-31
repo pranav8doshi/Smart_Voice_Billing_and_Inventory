@@ -1,4 +1,5 @@
 import { extractFromAudio } from "@/lib/ai";
+import { matchesContainer, MAX_AUDIO_BYTES } from "@/lib/uploadChecks";
 import { allItems } from "@/lib/inventory/pages";
 import { getSession, transition } from "@/lib/server/sessions";
 import { buildAliasText, buildVocabularyHint, SYSTEM_PROMPT, type CatalogLine } from "@/lib/ai/prompt";
@@ -6,7 +7,7 @@ import {
   ALIAS_MIN_CONFIRMATIONS, FULL_CATALOG_PROMPT_MAX_ITEMS, MAX_PROMPT_ALIASES, RECORDINGS_BUCKET,
 } from "@/lib/config";
 import { resolveMentions, type AliasRow, type CatalogInfo } from "@/lib/matching/resolve";
-import { handle, HttpError, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+import { handle, HttpError, requireCaller, supabaseAdmin, takeQuota } from "@/lib/server/supabase";
 
 export const maxDuration = 120;
 
@@ -23,11 +24,24 @@ export async function POST(req: Request, ctx: RouteContext<"/api/sessions/[id]/p
     }
     if (!session.audio_path) throw new HttpError(410, "Audio no longer available");
 
+    try {
+      await takeQuota(caller.id, "transcribe");
+    } catch (e) {
+      if (session.status === "uploaded") {
+        await transition(id, ["uploaded"], { status: "failed",
+          error: e instanceof HttpError && e.status === 429 ? e.message : "Processing unavailable. Please retry." });
+      }
+      throw e;
+    }
     await transition(id, [session.status], { status: "processing", error: null });
     try {
       const { data: blob, error: dlErr } = await db.storage.from(RECORDINGS_BUCKET).download(session.audio_path);
       if (dlErr || !blob) throw new Error(`Audio not found in storage: ${dlErr?.message ?? "missing"}`);
+      if (blob.size > MAX_AUDIO_BYTES) throw new HttpError(413, "Recording exceeds 20 MB. Use a shorter recording.");
       const audio = new Uint8Array(await blob.arrayBuffer());
+      if (!matchesContainer(audio, session.audio_mime ?? "audio/webm")) {
+        throw new HttpError(415, "Unsupported recording. Record again or enter the bill manually.");
+      }
       if (audio.byteLength < 1000) throw new Error("Recording is empty");
 
       const [items, { data: aliasRows, error: aErr }] = await Promise.all([
@@ -84,9 +98,11 @@ export async function POST(req: Request, ctx: RouteContext<"/api/sessions/[id]/p
       return Response.json({ id, transcript: result.transcript, lines, model_used: result.model_used });
     } catch (e) {
       if (e instanceof HttpError && e.status === 409) throw e;
-      console.error("[sessions/process]", e);
-      const error = "Could not process recording. Retry or enter the bill manually.";
+      console.error("[sessions/process] recording processing failed");
+      const invalid = e instanceof HttpError && (e.status === 413 || e.status === 415);
+      const error = invalid ? e.message : "Could not process recording. Retry or enter the bill manually.";
       await transition(id, ["processing"], { status: "failed", error });
+      if (invalid) throw e;
       throw new HttpError(502, error);
     }
   });

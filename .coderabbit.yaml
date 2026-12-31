@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  profile: assertive
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!**/.env*"
+    - "!**/*.log"
+    - "!**/*.pem"
+    - "!**/*.key"
+    - "!**/*.csv"
+    - "!**/*.xlsx"
+    - "!**/*.pdf"
+    - "!**/*.jpeg"
+    - "!**/*.jpg"
+    - "!**/*.webm"
+    - "!**/*.m4a"
+    - "!bills/**"
+    - "!.tmp/**"
+  path_instructions:
+    - path: "app/api/**"
+      instructions: >
+        Check authorization before privileged operations. Verify input limits,
+        safe logging, redaction of customer data and reliable failure handling.
+    - path: "supabase/migrations/**"
+      instructions: >
+        Check least privilege, row-level security, explicit function grants,
+        atomic stock and balance updates, and preservation of past bill prices.
+    - path: "components/**"
+      instructions: >
+        Check operator isolation, offline retries, duplicate saves, mobile
+        usability, and consistent rounding to paise. Flag missing regression tests.

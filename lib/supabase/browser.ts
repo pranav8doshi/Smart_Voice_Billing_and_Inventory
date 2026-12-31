@@ -3,6 +3,20 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 let client: SupabaseClient | null = null;
 
+// Keep caller cancellation and bound a stalled connection. Writes are never automatically replayed here.
+function boundedFetch(input: RequestInfo | URL, init?: RequestInit, timeout = 45000) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const upstream = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  if (upstream?.aborted) abort();
+  else upstream?.addEventListener("abort",abort,{once:true});
+  const timer = setTimeout(abort,timeout);
+  return fetch(input,{...init,signal:controller.signal}).finally(()=>{
+    clearTimeout(timer);
+    upstream?.removeEventListener("abort",abort);
+  });
+}
+
 /** Browser Supabase client (anon key, user session in localStorage; RLS enforces access). */
 export function supabaseBrowser(): SupabaseClient {
   if (!client) {
@@ -10,7 +24,8 @@ export function supabaseBrowser(): SupabaseClient {
     // Publishable key (sb_publishable_…); legacy anon key still accepted until Supabase retires it.
     const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !key) throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
-    client = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
+    client = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true },
+      global: {fetch: (input,init)=>boundedFetch(input,init,90000)} });
   }
   return client;
 }
@@ -21,5 +36,6 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   const headers = new Headers(init.headers);
   if (data.session) headers.set("Authorization", `Bearer ${data.session.access_token}`);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  return fetch(path, { ...init, headers });
+  const longRunning = path.endsWith("/process") || path.endsWith("/scan");
+  return boundedFetch(path, { ...init, headers }, longRunning ? 135000 : 45000);
 }

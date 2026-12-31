@@ -8,13 +8,21 @@ import { APP_NAME, APP_SHORT_NAME, SHOP_NAME } from "@/lib/config";
 export function AppHeader() {
   const { profile, session, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
 
   const initials = profile.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
 
   async function logout() {
     if (!window.confirm(`Log out of ${APP_SHORT_NAME}?`)) return;
     setBusy(true);
-    await signOut();
+    setLogoutError(false);
+    try {
+      await signOut();
+    } catch {
+      setLogoutError(true);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -64,6 +72,9 @@ export function AppHeader() {
               <Icon name="users" size={18} /> Manage Team
             </Link>
           )}
+          {logoutError && <p role="alert" className="px-3 py-2 text-sm text-red-800">
+            Logout could not be confirmed. Keep this device secure, reconnect and retry.
+          </p>}
           <button type="button" onClick={logout} disabled={busy}
             className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
             <Icon name="logout" size={18} />

@@ -9,7 +9,8 @@ import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
 import type { ReviewGroup, ReviewLine } from "@/lib/matching/resolve";
 import { toItemInfo, type ItemInfo } from "@/components/ItemSearch";
 import { useAuth } from "@/components/AuthProvider";
-import { customerLookupKey, customerNameKey, paymentSummary } from "@/lib/payments";
+import { customerLookupKey, customerNameKey, discountedPrice, paymentSummary } from "@/lib/payments";
+import { discountFor } from "@/lib/billEdit";
 import type { CustomerOption } from "./CustomerSearchField";
 
 export type EditorLine = {
@@ -76,14 +77,12 @@ function seedLines(ai: ReviewLine[]): EditorLine[] {
 
 // ───────── line pricing: Rate → Disc % → Net rate (all per piece) ─────────
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
 /** Current pricing of a line (rate defaults to MRP, else catalog price). */
 export function linePricing(line: EditorLine, item: ItemInfo) {
   const catalogRate = Number(item.mrp ?? 0);
   const rate = line.rate ?? catalogRate;
   const price = line.unit_price ?? catalogRate;
-  const derived = rate > 0 && price < rate ? round2((1 - price / rate) * 100) : 0;
+  const derived = discountFor(rate, price);
   const discText = line.disc ?? (derived ? String(derived) : "");
   return { rate, price, derived, discText, amount: price * line.qty };
 }
@@ -92,16 +91,15 @@ export function linePricing(line: EditorLine, item: ItemInfo) {
 export function patchRate(line: EditorLine, item: ItemInfo, text: string): Partial<EditorLine> {
   if (!validAmount(text, false, 8)) return { rateText: text };
   const r = Number(text);
-  const d = Math.min(100, Number(linePricing(line, item).discText) || 0);
-  return { rateText: text, priceText: undefined, rate: r, unit_price: round2(r * (1 - d / 100)) };
+  const disc = linePricing(line, item).discText;
+  if (disc && (!validAmount(disc) || Number(disc) > 100)) return { rateText: text, rate: r };
+  return { rateText: text, priceText: undefined, rate: r, disc, unit_price: discountedPrice(r, Number(disc)) };
 }
 
 /** Patch when the owner edits the discount %: net rate = rate − discount. */
 export function patchDisc(line: EditorLine, item: ItemInfo, text: string): Partial<EditorLine> {
   if (text && (!validAmount(text) || Number(text) > 100)) return { disc: text };
-  const t = text;
-  const d = Math.min(100, Number(t) || 0);
-  return { disc: t, priceText: undefined, unit_price: round2(linePricing(line, item).rate * (1 - d / 100)) };
+  return { disc: text, priceText: undefined, unit_price: discountedPrice(linePricing(line, item).rate, Number(text)) };
 }
 
 /** Patch when the owner edits the net rate directly: discount % follows. */
@@ -455,6 +453,7 @@ export function useBillEditor(sessionId?: string) {
           item_id: l.item_id,
           qty: l.qty,
           unit_price: priceOf(l),
+          discount_pct: isOwner && l.disc ? Number(l.disc) : null,
           rate: l.rate ?? null, // owner-set rate (printed in the MRP column); null = item MRP
           source,
           heard_text: l.heard_text,
@@ -478,11 +477,15 @@ export function useBillEditor(sessionId?: string) {
       }
       setSession({ ...session, status: "review", error: null });
     }
-    const { data, error: err } = await supabaseBrowser().rpc("submit_bill", { payload });
-    setBusy(false);
-    if (err) return setError(err.message);
-    resetForm(); // next time this screen is shown it starts as a new, empty bill
-    router.replace(`/bills/${data}`);
+    try {
+      const { data, error: err } = await supabaseBrowser().rpc("submit_bill", { payload });
+      if (err) return setError(err.message);
+      if (!data) throw new Error();
+      resetForm();
+      router.replace(`/bills/${data}`);
+    } catch {
+      setError("Save not confirmed. Check Past Bills or retry this same bill when connected.");
+    } finally { setBusy(false); }
   }
 
   const processing = !!session && (session.status === "processing" || session.status === "uploaded");

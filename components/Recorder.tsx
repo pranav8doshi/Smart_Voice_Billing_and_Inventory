@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { AUDIO_BITRATE, MAX_RECORDING_SECONDS, RECORDINGS_BUCKET, SILENCE_AUTOSTOP_SECONDS } from "@/lib/config";
 import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
 import { Icon } from "./Icon";
+import { MAX_AUDIO_BYTES } from "@/lib/uploadChecks";
 
 type Phase = "idle" | "recording" | "uploading" | "processing" | "error";
 
@@ -102,7 +103,7 @@ export function Recorder() {
   async function finish(mime: string) {
     const duration = (Date.now() - startedAtRef.current) / 1000;
     cleanup();
-    const blob = new Blob(chunksRef.current, { type: mime });
+    const blob = new Blob(chunksRef.current, { type: mime.split(";")[0] });
     chunksRef.current = [];
     if (duration < 1.5 || blob.size < 2000) {
       setPhase("idle");
@@ -111,6 +112,7 @@ export function Recorder() {
     }
     try {
       setPhase("uploading");
+      if (blob.size > MAX_AUDIO_BYTES) throw new Error("Recording exceeds 20 MB. Use a shorter recording.");
       const res = await apiFetch("/api/sessions", {
         method: "POST",
         body: JSON.stringify({ mime, duration_s: Math.round(duration * 10) / 10 }),
@@ -119,7 +121,7 @@ export function Recorder() {
       if (!res.ok) throw new Error(created.error ?? "Could not start session");
       const { error: upErr } = await supabaseBrowser()
         .storage.from(RECORDINGS_BUCKET)
-        .uploadToSignedUrl(created.path, created.token, blob, { contentType: mime });
+        .uploadToSignedUrl(created.path, created.token, blob, { contentType: blob.type });
       if (upErr) throw new Error(`Upload failed: ${upErr.message}`);
 
       setPhase("processing");

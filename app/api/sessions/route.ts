@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AUDIO_RETENTION_DAYS, MAX_RECORDING_SECONDS, RECORDINGS_BUCKET } from "@/lib/config";
-import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+import { handle, HttpError, readBody, requireCaller, supabaseAdmin, takeQuota } from "@/lib/server/supabase";
 
 const Body = z.object({
   mime: z.string().trim().toLowerCase().max(100)
@@ -14,6 +14,7 @@ export async function POST(req: Request) {
   return handle(async () => {
     const caller = await requireCaller(req);
     const body = await readBody(req, Body);
+    await takeQuota(caller.id, "recording");
     const db = supabaseAdmin();
 
     const ext = body.mime.includes("mp4") ? "m4a" : body.mime.includes("ogg") ? "ogg" : "webm";

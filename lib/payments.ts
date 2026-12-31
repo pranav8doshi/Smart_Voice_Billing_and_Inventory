@@ -2,10 +2,14 @@ import { validAmount } from "./validation";
 
 const paise = (value: number) => Math.round(value * 100);
 
+// Use integer paise and hundredths of a percent until the final rounding.
+export function discountedPrice(rate: number, discount: number) {
+  return Math.round(paise(rate) * (10000 - paise(discount)) / 10000) / 100;
+}
+
 export function buyingPrice(mrp: string, discount: string) {
   if (!validAmount(mrp, false, 8) || (discount && !validAmount(discount)) || Number(discount) > 100) return "";
-  const cost = Math.round(paise(Number(mrp)) * (10000 - paise(Number(discount))) / 10000);
-  return (cost / 100).toFixed(2);
+  return discountedPrice(Number(mrp), Number(discount)).toFixed(2);
 }
 
 export function customerNameKey(name: string) {

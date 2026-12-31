@@ -15,7 +15,8 @@ const STRANGER = "00000000-0000-0000-0000-000000000003";
 const SUPABASE_STUBS = `
 create role anon; create role authenticated; create role service_role;
 create schema auth;
-create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz);
+create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz,created_at timestamptz default now(),user_agent text);
+create table auth.mfa_factors(user_id uuid, factor_type text, status text);
 create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', raw_app_meta_data jsonb default '{}', created_at timestamptz default now());
 create function auth.uid() returns uuid language sql stable as
   $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
@@ -52,6 +53,132 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("migration + RPCs", () => {
+  it("shares operation quotas across requests, without extending the wait on rejection", async () => {
+    await db.exec("begin");
+    try {
+      const take = async (actor: string, operation: string, units = 1) =>
+        (await db.query<{ wait_s: number }>("select public.take_shop_quota($1,$2,$3) wait_s", [actor, operation, units])).rows[0].wait_s;
+      for (let n = 0; n < 10; n++) expect(await take(OWNER, "confirm_owner")).toBe(0);
+      expect(await take(OWNER, "confirm_owner")).toBeGreaterThan(0);
+      expect(await take(OWNER, "bill_scan", 6)).toBe(0);
+      expect(await take(OWNER, "bill_scan", 19)).toBeGreaterThan(0);
+      expect(await take(OWNER, "bill_scan", 18)).toBe(0);
+      expect(await take(STAFF, "recording")).toBe(0);
+      await db.exec("update private.request_windows set started=now()-interval '6 minutes'");
+      expect(await take(OWNER, "confirm_owner")).toBe(0);
+      await db.exec("set local role authenticated");
+      await expect(take(OWNER, "confirm_owner")).rejects.toThrow(/permission denied/);
+    } finally { await db.exec("rollback"); }
+  });
+
+  it("revokes old sessions on promotion and requires a fresh login even after role reversal", async () => {
+    await db.exec("begin");
+    try {
+      await as(STAFF);
+      await db.query("update public.profiles set role='owner' where user_id=$1", [STAFF]);
+      await db.exec("set local role authenticated");
+      expect((await db.query("select public.is_owner() allowed")).rows).toEqual([{allowed:false}]);
+      expect((await db.query("select user_id from public.profiles")).rows).toHaveLength(0);
+      await db.exec("reset role");
+      await db.query("update private.access_cutoffs set changed_at=clock_timestamp()-interval '1 second' where member_id=$1", [STAFF]);
+      await db.query("update auth.sessions set created_at=clock_timestamp() where user_id=$1", [STAFF]);
+      expect((await db.query("select public.is_owner() allowed")).rows).toEqual([{allowed:true}]);
+      await db.query("update public.profiles set role='staff' where user_id=$1", [STAFF]);
+      expect((await db.query("select public.is_member() allowed")).rows).toEqual([{allowed:false}]);
+    } finally { await db.exec("rollback"); }
+  });
+
+  it("round-trips shop tables and protects archives from browser roles", async () => {
+    await db.exec("begin");
+    try {
+      await as(OWNER);
+      await db.exec("select private.backup_shop(); select private.backup_shop()");
+      const backup = (await db.query("select snapshot->'public.items' as items from private.shop_archives")).rows;
+      expect(backup).toHaveLength(1);
+      expect(backup[0]).toMatchObject({items:expect.arrayContaining([expect.objectContaining({id:18,brand:"Hero"})])});
+      await db.exec("set local role authenticated");
+      expect((await db.query("select public.backup_status() is not null as ok")).rows).toEqual([{ok:true}]);
+      await as(STAFF);
+      expect((await db.query("select public.backup_status() is null as hidden")).rows).toEqual([{hidden:true}]);
+      expect((await db.query("select to_regprocedure('public.export_shop_archive()') is null as removed")).rows).toEqual([{removed:true}]);
+      await expect(db.query("select * from private.shop_archives")).rejects.toThrow(/permission/);
+    } finally { await db.exec("rollback"); }
+  });
+  it("syncs offline sales once, records original costs, and restricts reports to owners", async () => {
+    await db.exec("begin");
+    try {
+      const report = async (task:string,args:object={}) => (await db.query<{r:unknown}>("select public.shop_tools($1,$2::jsonb) r",[task,JSON.stringify(args)])).rows[0].r;
+      await as(OWNER);
+      await db.query("select public.change_stock(18, 8, 'purchase')");
+      await report("label",{id:18,rack:"A-23",code:"00157"});
+      await as(STAFF);
+      expect(await report("catalog")).toContainEqual(expect.objectContaining({id:18,rack_location:"A-23",barcode:"00157"}));
+      const sale = () => db.query<{id:number}>("select public.sync_receipt($1::jsonb) id",[JSON.stringify({
+        operator:STAFF,request_id:OWNER,received:210,payment_mode:"cash",bill_date:"2026-12-30",
+        lines:[{item_id:18,qty:2,unit_price:105,source:"manual"}]
+      })]);
+      const id=(await sale()).rows[0].id;
+      expect((await sale()).rows[0].id).toBe(id);
+      await as(OWNER);
+      expect(await report("closing",{day:"2026-12-30"})).toContainEqual(expect.objectContaining({method:"Cash",receipts:210,bills:1}));
+      expect(await report("planning")).toContainEqual(expect.objectContaining({id:18,qty:6,sold:2}));
+      expect(await report("item",{id:18})).toMatchObject({movements:expect.arrayContaining([expect.objectContaining({delta:-2})])});
+      await db.query("update public.items set cost_price=90 where id=18");
+      await db.query("update public.bill_items set qty=1,line_total=105 where bill_id=$1",[id]);
+      expect(await report("bill",{id})).toMatchObject({lines:[{cost:84,estimated:false}],events:expect.arrayContaining([expect.objectContaining({kind:"Changed"})])});
+      await db.query("insert into public.purchases(supplier_name,supplier_norm,invoice_no,source,total) values ('Parts Co','parts co','AB / 100','manual',0)");
+      expect(await report("duplicate",{supplier:"Parts Co",number:"ab-100"})).toMatchObject({number:"AB / 100"});
+      await as(STAFF);
+      await expect(report("bill",{id})).rejects.toThrow(/Owner only/);
+    } finally { await db.exec("rollback"); }
+  });
+  it("restricts role changes to the server and commits the audit with the change", async () => {
+    await db.exec("begin");
+    try {
+      const fn = "public.change_shop_role(uuid,uuid,text)";
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        const access = await db.query("select has_function_privilege($1,$2,'execute') as allowed", [role, fn]);
+        expect(access.rows).toEqual([{ allowed: role === "service_role" }]);
+      }
+      const change = () => db.query("select public.change_shop_role($1,$2,'owner') as changed", [OWNER, STAFF]);
+      expect((await change()).rows).toEqual([{ changed: true }]);
+      expect((await change()).rows).toEqual([{ changed: false }]);
+      expect((await db.query("select changed_by, user_id, old_role, new_role from public.role_changes")).rows)
+        .toEqual([{ changed_by: OWNER, user_id: STAFF, old_role: "staff", new_role: "owner" }]);
+      await db.exec("savepoint audit_check; alter table public.role_changes add constraint test_block check (new_role <> 'staff')");
+      await expect(db.query("select public.change_shop_role($1,$2,'staff')", [OWNER, STAFF])).rejects.toThrow(/test_block/);
+      await db.exec("rollback to audit_check");
+      expect((await db.query("select role from public.profiles where user_id=$1", [STAFF])).rows).toEqual([{ role: "owner" }]);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
+  it("limits devices to the current owner and requires a verified second factor after enrollment", async () => {
+    await as(OWNER);
+    await db.exec("begin");
+    try {
+      expect((await db.query("select current_device from public.my_devices()")).rows).toEqual([{ current_device: true }]);
+      await db.query("insert into auth.mfa_factors values ($1,'totp','verified')", [OWNER]);
+      expect((await db.query("select public.is_member(),public.is_owner()")).rows).toEqual([{ is_member: false, is_owner: false }]);
+      expect((await db.query("select * from public.my_devices()")).rows).toHaveLength(0);
+      await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ session_id: OWNER, aal: "aal2" })]);
+      expect((await db.query("select public.is_owner()")).rows).toEqual([{ is_owner: true }]);
+      await as(STAFF);
+      expect((await db.query("select * from public.my_devices()")).rows).toHaveLength(0);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
+  it("keeps broad table and sequence permissions out of client roles", async () => {
+    const access = await db.query(`select has_table_privilege('authenticated','public.bills','TRUNCATE') as truncate_bill,
+      has_table_privilege('anon','public.purchases','SELECT') as anonymous_read,
+      has_sequence_privilege('authenticated','public.bills_id_seq','UPDATE') as change_sequence,
+      has_sequence_privilege('authenticated','public.customers_id_seq','USAGE') as add_customer`);
+    expect(access.rows).toEqual([{ truncate_bill:false, anonymous_read:false, change_sequence:false, add_customer:true }]);
+  });
+
   it("self sign-up after the owner exists gets no access", async () => {
     await as(STRANGER);
     await expect(db.query(`select public.submit_bill('{"payment_mode":"cash","lines":[{"item_id":18,"qty":1}]}')`))
@@ -267,6 +394,7 @@ describe("owners and roles", () => {
     // Restore the original roles for the following tests.
     await db.query(`update public.profiles set role = 'owner' where user_id = $1`, [OWNER]);
     await db.query(`update public.profiles set role = 'staff' where user_id = $1`, [STAFF]);
+    await db.exec("update auth.sessions set created_at=clock_timestamp()+interval '1 millisecond'");
   });
 
   it("nobody can change roles from the app (not even the owner)", async () => {
@@ -291,6 +419,23 @@ describe("owners and roles", () => {
 });
 
 describe("price edits are owner-only", () => {
+  it("stores exact owner discounts and rejects inconsistent prices atomically", async () => {
+    await db.exec("reset role; begin");
+    try {
+      await as(OWNER);
+      await db.query("select public.change_stock(18, 5, 'purchase')");
+      const line = { item_id: 18, qty: 2, rate: 11, unit_price: 9.41, discount_pct: 14.5 };
+      const submit = (price: number) => db.query<{ id: number }>("select public.submit_bill($1::jsonb) as id",
+        [JSON.stringify({ payment_mode: "cash", lines: [{ ...line, unit_price: price }] })]);
+      const bill = await submit(9.41);
+      const result = await db.query("select discount_pct, line_total from public.bill_items where bill_id=$1", [bill.rows[0].id]);
+      expect(result.rows).toEqual([{ discount_pct: "14.50", line_total: "18.82" }]);
+      await expect(submit(9.40)).rejects.toThrow(/Discount does not match/);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
   it("staff price override is ignored; owner override is used", async () => {
     await db.exec("reset role");
     await as(OWNER);
@@ -299,9 +444,10 @@ describe("price edits are owner-only", () => {
     await as(STAFF);
     await db.exec("set role authenticated");
     const s = await db.query<{ submit_bill: number }>(`select public.submit_bill($1::jsonb)`,
-      [JSON.stringify({ payment_mode: "cash", lines: [{ item_id: 18, qty: 1, unit_price: 1 }] })]);
+      [JSON.stringify({ payment_mode: "cash", lines: [{ item_id: 18, qty: 1, unit_price: 1, discount_pct: 99 }] })]);
     await db.exec("reset role");
-    const sLine = await db.query<{ unit_price: string }>(`select unit_price from public.bill_items where bill_id = $1`, [s.rows[0].submit_bill]);
+    const sLine = await db.query<{ unit_price: string; discount_pct: string | null }>(`select unit_price, discount_pct from public.bill_items where bill_id = $1`, [s.rows[0].submit_bill]);
+    expect(sLine.rows[0].discount_pct).toBeNull();
     expect(Number(sLine.rows[0].unit_price)).toBe(105);
 
     await as(OWNER);
@@ -376,6 +522,8 @@ describe("owner admin (0006)", () => {
     expect(items.rows).toHaveLength(0);
     await db.exec("reset role");
     await db.query(`update public.profiles set disabled = false where user_id = $1`, [STAFF]);
+    expect((await db.query("select public.is_member() allowed")).rows).toEqual([{allowed:false}]);
+    await db.query("update auth.sessions set created_at=clock_timestamp()+interval '1 millisecond' where user_id=$1", [STAFF]);
   });
 });
 

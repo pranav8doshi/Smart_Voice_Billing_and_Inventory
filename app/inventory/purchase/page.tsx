@@ -6,6 +6,7 @@ import { OwnerOnly } from "@/components/Nav";
 import { PurchaseEditor, type ScanResult } from "@/components/PurchaseEditor";
 import { apiFetch, supabaseBrowser } from "@/lib/supabase/browser";
 import { prepareBillFile } from "@/lib/image";
+import { billUploadLimit, matchesContainer } from "@/lib/uploadChecks";
 import { rupees } from "@/lib/format";
 import { SUPPLIER_BILL_MAX_FILES, SUPPLIER_BILLS_BUCKET } from "@/lib/config";
 
@@ -51,6 +52,12 @@ function SupplierBill() {
     try {
       setStep({ kind: "reading", text: "Preparing files…" });
       const prepared = await Promise.all(files.map(prepareBillFile));
+      for (const { blob, mime } of prepared) {
+        if (blob.size > billUploadLimit(mime)) throw new Error("Use a PDF up to 20 MB or photos up to 6 MB each after resizing.");
+        if (!matchesContainer(new Uint8Array(await blob.slice(0, 12).arrayBuffer()), mime)) {
+          throw new Error("The file does not match its format. Choose a valid photo or PDF.");
+        }
+      }
 
       setStep({ kind: "reading", text: "Uploading…" });
       const res = await apiFetch("/api/purchases/upload", {

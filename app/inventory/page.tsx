@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { StockGrid } from "@/components/StockGrid";
+import { StockFinder } from "@/components/StockFinder";
 import { StockItemAction } from "@/components/StockItemAction";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { ItemForm } from "@/components/ItemForm";
@@ -33,6 +34,7 @@ function DesktopStock({ isOwner }: { isOwner: boolean }) {
     <div className="space-y-3 px-6 pt-5 pb-6">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-2xl font-semibold tracking-tight text-slate-900">Stock</h1>
+        <StockFinder owner={isOwner}/>
         {isOwner && (
           <>
             <Link href="/inventory/excel" className={link}><Icon name="table" size={18} /> Excel import / export</Link>
@@ -80,6 +82,7 @@ function Inventory({ isOwner }: { isOwner: boolean }) {
   return (
     <div>
       <h1 className="page-title">Stock</h1>
+      <StockFinder owner={isOwner}/>
       <div className="space-y-3 px-4">
         {isOwner && (
           <div className="space-y-2">

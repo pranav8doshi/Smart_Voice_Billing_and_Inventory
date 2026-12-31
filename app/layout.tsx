@@ -4,6 +4,7 @@ import "./globals.css";
 import { AuthProvider } from "@/components/AuthProvider";
 import { Nav } from "@/components/Nav";
 import { AppHeader } from "@/components/AppHeader";
+import { OfflineCounter } from "@/components/OfflineCounter";
 import { APP_NAME, APP_SHORT_NAME } from "@/lib/config";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <div className="mx-auto max-w-xl md:max-w-6xl print:max-w-none">{children}</div>
           </main>
           <Nav />
+          <OfflineCounter />
         </AuthProvider>
       </body>
     </html>

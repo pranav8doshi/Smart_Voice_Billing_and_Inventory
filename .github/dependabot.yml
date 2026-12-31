@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Kolkata
+      time: "08:00"
+    open-pull-requests-limit: 4
+    groups:
+      compatible-updates:
+        update-types: [minor, patch]

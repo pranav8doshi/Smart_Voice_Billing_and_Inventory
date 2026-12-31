@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { BILL_FORMATS, billUploadLimit, matchesContainer } from "@/lib/uploadChecks";
 import { allItems } from "@/lib/inventory/pages";
 import { SUPPLIER_BILL_MAX_FILES, SUPPLIER_BILLS_BUCKET } from "@/lib/config";
 import { scanSupplierBill, UnreadablePage } from "@/lib/ai/billScan";
 import { readSupplierPdf } from "@/lib/inventory/supplierPdf";
 import { resolvePurchaseLines, type PurchaseCatalogItem, type SupplierCode } from "@/lib/matching/purchase";
-import { handle, HttpError, readBody, requireCaller, supabaseAdmin } from "@/lib/server/supabase";
+import { handle, HttpError, readBody, requireCaller, supabaseAdmin, takeQuota } from "@/lib/server/supabase";
 
 export const maxDuration = 120;
 const BUCKET = SUPPLIER_BILLS_BUCKET;
@@ -19,18 +20,26 @@ const Body = z.object({
 /** Return a draft for owner review. Only the review screen can submit a purchase. */
 export async function POST(req: Request) {
   return handle(async () => {
-    await requireCaller(req, { owner: true });
+    const caller = await requireCaller(req, { owner: true });
     const { files } = await readBody(req, Body);
+    if (new Set(files.map(f => f.path)).size !== files.length ||
+      files.some(f => !f.path.endsWith("." + BILL_FORMATS[f.mime]))) {
+      throw new HttpError(400, "Check the selected file types and remove duplicate pages.");
+    }
     if (files.length > 1 && files.some(f => f.mime === "application/pdf")) {
       throw new HttpError(400, "Upload one PDF or photos in page order.");
     }
+    await takeQuota(caller.id, "bill_scan", files.length);
     const db = supabaseAdmin();
 
     const blobs = await Promise.all(
       files.map(async (f) => {
         const { data, error } = await db.storage.from(BUCKET).download(f.path);
-        if (error || !data) throw new HttpError(404, `File not found: ${f.path}`);
-        return { data: new Uint8Array(await data.arrayBuffer()), mime: f.mime };
+        if (error || !data) throw new HttpError(404, "Bill file unavailable. Upload the pages again.");
+        if (data.size > billUploadLimit(f.mime)) throw new HttpError(413, "Use a smaller supplier bill file.");
+        const bytes = new Uint8Array(await data.arrayBuffer());
+        if (!matchesContainer(bytes, f.mime)) throw new HttpError(415, "Invalid bill file. Upload a photo or PDF.");
+        return { data: bytes, mime: f.mime };
       }),
     );
 

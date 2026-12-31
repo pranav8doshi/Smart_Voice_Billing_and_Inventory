@@ -21,13 +21,13 @@ export async function GET(req: Request) {
     .not("audio_path", "is", null)
     .lt("audio_expires_at", new Date().toISOString())
     .limit(1000);
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) return Response.json({ error: "Could not list expired recordings" }, { status: 500 });
 
   let deleted = 0;
   for (let i = 0; i < (expired ?? []).length; i += 100) {
     const batch = expired!.slice(i, i + 100);
     const { error: rmErr } = await db.storage.from(RECORDINGS_BUCKET).remove(batch.map((s) => s.audio_path!));
-    if (rmErr) return Response.json({ error: rmErr.message, deleted }, { status: 500 });
+    if (rmErr) return Response.json({ error: "Recording cleanup failed", deleted }, { status: 500 });
     const { error: clearError } = await db.from("recording_sessions").update({ audio_path: null }).in("id", batch.map((s) => s.id));
     if (clearError) return Response.json({ error: "Could not clear recording paths", deleted }, { status: 500 });
     deleted += batch.length;

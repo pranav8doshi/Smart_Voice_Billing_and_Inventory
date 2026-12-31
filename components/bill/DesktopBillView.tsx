@@ -9,6 +9,7 @@ import { voiceOptionLabel } from "@/lib/format";
 import { ItemSearch, type ItemInfo } from "@/components/ItemSearch";
 import { BillHead, ItemEntry, focusCell, focusEntry, field, label, td, cellIn, money } from "./BillGrid";
 import { GROUP_META, linePricing, patchDisc, patchPrice, patchRate, type BillState, type EditorLine } from "./useBillEditor";
+import { StockFinder } from "../StockFinder";
 import { CustomerSearchField } from "./CustomerSearchField";
 import { DateField } from "../DateField";
 
@@ -50,7 +51,8 @@ export function DesktopBillView({ bill }: { bill: BillState }) {
       {/* Title bar */}
       <div className="flex items-center justify-between">
         <h1 className="text-base leading-5 font-bold">{sessionId ? "Voice bill — review" : "New Bill"}</h1>
-        <p className="text-xs text-slate-500">
+        {!bill.submitted && !bill.processing && <StockFinder pick={item=>bill.pickItem(item,null)}/>}
+        <p className="max-w-[60%] text-xs text-slate-500">
           <kbd className="kbd">F2</kbd> add item · <kbd className="kbd">Enter</kbd> next · <kbd className="kbd">F10</kbd>/<kbd className="kbd">Ctrl+S</kbd> save · <kbd className="kbd">Ctrl+Del</kbd> cancel
         </p>
       </div>

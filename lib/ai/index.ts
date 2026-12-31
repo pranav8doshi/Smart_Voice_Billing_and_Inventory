@@ -22,10 +22,9 @@ export async function extractFromAudio(input: ExtractionInput): Promise<Extracti
         const r = await groqExtract(input);
         return { ...r, model_used: `groq:${GROQ_STT_MODEL}+${GROQ_LLM_MODEL}`, latency_ms: Date.now() - started };
       }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      console.error(`[ai] ${name} failed:`, msg);
-      errors.push(`${name}: ${msg}`);
+    } catch {
+      console.error(`[ai] ${name} failed`);
+      errors.push(name);
     }
   }
   throw new Error(errors.length ? `All AI providers failed — ${errors.join(" | ")}` : "No AI provider API key configured");

@@ -103,7 +103,7 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
     setPicker(null);
   }
 
-  function review() {
+  async function review() {
     setErr(null);
     if (summaryPage && !summaryConfirmed) return setErr(`Check that page ${summaryPage} contains only totals before continuing.`);
     if (!supplier.trim()) return setErr("Enter the supplier name.");
@@ -123,6 +123,17 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
     }
     const bad = saving.find(l => !/^\d+$/.test(l.qtyText ?? String(l.qty)) || l.qty <= 0 || l.qty > 2_147_483_647);
     if (bad) return setErr("Every quantity must be a whole number above 0.");
+    if (invoiceNo.trim()) {
+      setBusy(true);
+      try {
+        const { data, error } = await supabaseBrowser().rpc("shop_tools", { task:"duplicate",
+          args:{ supplier:supplier.trim(), number:invoiceNo.trim(), id:existing?.id } });
+        if (error) throw error;
+        if (data) return setErr("Already saved as supplier bill #"+data.id+" ("+data.number+"). Open Supplier Bills to correct it.");
+      } catch {
+        return setErr("Could not check for duplicate bills. Check the connection and retry.");
+      } finally { setBusy(false); }
+    }
     setDuplicate(false);
     setDifferenceConfirmed(false);
     confirmDialog.current?.showModal();
@@ -145,17 +156,22 @@ export function PurchaseEditor({ scan, existing, previews, pdf, onSaved, onCance
       lines: saving.map(l => existing ? correctedRow(l, existing) :
         purchaseRow(l, l.match === "manual" ? "manual" : l.edited ? "ai_edited" : "ai_correct")),
     };
-    const db = supabaseBrowser();
-    const { data, error } = existing
-      ? await db.rpc("revise_purchase", { p_id: existing.id, p_revision: existing.revision, payload })
-      : await db.rpc("record_purchase", { ...(scan && { import_catalog: true }), payload });
-    setBusy(false);
-    if (error) {
-      if (error.message.includes("DUPLICATE")) return setDuplicate(true);
+    try {
+      const db = supabaseBrowser();
+      const { data, error, status } = existing
+        ? await db.rpc("revise_purchase", { p_id: existing.id, p_revision: existing.revision, payload })
+        : await db.rpc("record_purchase", { ...(scan && { import_catalog: true }), payload });
+      if (status === 0) throw new Error();
+      if (error) {
+        if (error.message.includes("DUPLICATE")) return setDuplicate(true);
+        confirmDialog.current?.close();
+        return setErr(error.message);
+      }
+      onSaved({ id: Number(data), items: saving.length, units, total: linesTotal });
+    } catch {
       confirmDialog.current?.close();
-      return setErr(error.message);
-    }
-    onSaved({ id: Number(data), items: saving.length, units, total: linesTotal });
+      setErr("Could not confirm the save. Check Supplier Bills before retrying.");
+    } finally { setBusy(false); }
   }
 
   return (

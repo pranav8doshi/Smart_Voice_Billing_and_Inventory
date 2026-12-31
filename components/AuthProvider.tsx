@@ -4,6 +4,9 @@ import type { Session } from "@supabase/supabase-js";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { Icon, Logo } from "./Icon";
 import { APP_NAME, SHOP_NAME } from "@/lib/config";
+import { AuthenticatorCode } from "./AuthenticatorCode";
+import { recordFailure } from "@/lib/loginWarnings";
+import { clearRecentItems } from "@/lib/recentItems";
 
 export type Profile = { user_id: string; name: string; role: "owner" | "staff" };
 type AuthState = { session: Session; profile: Profile; signOut: () => Promise<void> };
@@ -19,13 +22,22 @@ export function useAuth(): AuthState {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [challenge, setChallenge] = useState<{ userId: string; id: string } | null>(null);
   // Error is tied to the user it happened for, so logging in as someone else never shows a stale error.
   const [profileError, setProfileError] = useState<{ userId: string; message: string } | null>(null);
 
   useEffect(() => {
     const sb = supabaseBrowser();
     sb.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: sub } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data: sub } = sb.auth.onAuthStateChange((event, s) => {
+      if (event === "SIGNED_OUT") clearRecentItems();
+      if (!s) {
+        setChallenge(null);
+        setProfile(null);
+        setProfileError(null);
+      }
+      setSession(s);
+    });
     return () => sub.subscription.unsubscribe();
   }, []);
 
@@ -38,10 +50,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .eq("user_id", session.user.id)
       .abortSignal(controller.signal)
       .maybeSingle()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (controller.signal.aborted) return;
+        const factor = session.user.factors?.find(f => f.factor_type === "totp" && f.status === "verified");
+        if (factor) {
+          const level = await supabaseBrowser().auth.mfa.getAuthenticatorAssuranceLevel().catch(() => null);
+          if (controller.signal.aborted) return;
+          if (level?.data?.currentLevel !== "aal2") {
+            setChallenge({ userId: session.user.id, id: factor.id });
+            return;
+          }
+        }
+        setChallenge(null);
         if (error) setProfileError({ userId: session.user.id, message: error.message });
-        else if (!data) setProfileError({ userId: session.user.id, message: "" });
+        else if (!data) setProfileError({ userId: session.user.id, message: "Sign in again. If access is still unavailable, ask the owner to check your login." });
         else if (data.disabled) setProfileError({ userId: session.user.id, message: "This login has been disabled by the owner." });
         else {
           setProfileError(null);
@@ -51,12 +73,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [session]);
 
+  // Server policies enforce access on every request. Clear an already open
+  // shop screen after a confirmed revocation, without discarding offline work
+  // on a timeout or a lost connection.
+  useEffect(() => {
+    if (!session || session.user.id !== profile?.user_id || challenge || profileError) return;
+    const controller = new AbortController();
+    let running = false;
+    async function recheck() {
+      if (document.hidden || !navigator.onLine || running || controller.signal.aborted) return;
+      running = true;
+      try {
+        const { data, error, status } = await supabaseBrowser().rpc("is_member").abortSignal(controller.signal);
+        if (!controller.signal.aborted && ((!error && data === false) || status === 401)) {
+          setProfile(null);
+          setProfileError({ userId: session!.user.id, message: "Your session ended or access changed. Please sign in again." });
+        }
+      } catch {
+        // Retry on the next connection or visibility change.
+      } finally { running = false; }
+    }
+    const timer = window.setInterval(recheck, 60000);
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("online", recheck);
+    window.addEventListener("pageshow", recheck);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("online", recheck);
+      window.removeEventListener("pageshow", recheck);
+    };
+  }, [session, profile, challenge, profileError]);
+
   const signOut = async () => {
-    await supabaseBrowser().auth.signOut();
+    const { error } = await supabaseBrowser().auth.signOut();
+    if (error) throw error;
   };
 
   if (session === undefined) return <FullScreen>Loading…</FullScreen>;
   if (!session) return <LoginForm />;
+  if (challenge?.userId === session.user.id) return (
+    <FullScreen>
+      <h1 className="page-title">Verify your login</h1>
+      <AuthenticatorCode factorId={challenge.id} />
+      <button className="btn-secondary" onClick={() => supabaseBrowser().auth.signOut({ scope: "local" })}>Back to login</button>
+    </FullScreen>
+  );
   if (profileError && profileError.userId === session.user.id) {
     return (
       <FullScreen>
@@ -68,13 +131,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               ? <>Error: {profileError.message}</>
               : <>This login was not added by the shop owner. Ask the owner to create your staff login in <b>Manage Team</b>, then log in with that.</>}
           </p>
-          <button className="btn-primary w-full" onClick={signOut}>Log out and use another account</button>
+          <button className="btn-primary w-full" onClick={() => supabaseBrowser().auth.signOut({ scope: "local" })}>Back to login</button>
         </div>
       </FullScreen>
     );
   }
   if (!profile || profile.user_id !== session.user.id) return <FullScreen>Loading…</FullScreen>;
-  return <AuthContext.Provider value={{ session, profile, signOut }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider key={profile.user_id} value={{ session, profile, signOut }}>{children}</AuthContext.Provider>;
 }
 
 function FullScreen({ children }: { children: ReactNode }) {
@@ -102,9 +165,16 @@ function LoginForm() {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
-    const { error } = await supabaseBrowser().auth.signInWithPassword({ email: email.trim(), password });
-    if (error) setMsg(error.message === "Invalid login credentials" ? "Wrong email or password." : error.message);
-    setBusy(false);
+    try {
+      const { error } = await supabaseBrowser().auth.signInWithPassword({ email: email.trim(), password });
+      if (error?.code === "invalid_credentials" || error?.status === 429) recordFailure();
+      if (error) setMsg(error.status === 429 ? "Too many login attempts. Wait a few minutes and try again."
+        : error.message === "Invalid login credentials" ? "Wrong email or password." : error.message);
+    } catch {
+      setMsg("Could not log in. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

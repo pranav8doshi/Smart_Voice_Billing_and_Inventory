@@ -25,7 +25,7 @@ Next.js 16 (App Router, TypeScript) · Tailwind v4 · Supabase (Postgres, Auth, 
 
 ### Setup
 1. **Supabase**: create a free project at supabase.com.
-   - In **SQL Editor**, run every SQL file in `supabase/migrations/` once in numeric order, including `0013_customers.sql` and `0014_customers_delete.sql`. For an existing project, apply only the pending files.
+   - Apply `supabase/migrations/` in filename order using the Supabase CLI so each version is recorded. For an existing project, compare local and remote migration history first. The customer migrations formerly numbered 0013 and 0014 are now recorded as `20261214181548_0013_customers.sql` and `20261214182240_0014_customers_delete.sql`. Skip them if already applied under the old names.
    Shop name / tagline / address printed on bills: `lib/config.ts` (`SHOP_NAME`, `SHOP_TAGLINE`, `SHOP_ADDRESS`).
    - Under **Authentication → Sign In / Providers → Email**, turn **off** "Confirm email" so the owner can sign in straight away.
 2. **API keys**: copy `.env.example` to `.env` and fill it in (see the table below). You need at least a Gemini key or a Groq key.
@@ -96,6 +96,10 @@ Apply `supabase/migrations/20261215162116_validate_customer_details.sql` after t
 
 New or reset passwords in Manage Team and the recovery script need at least fifteen characters, including one uppercase letter and one special character, within 72 UTF-8 bytes. New passwords are checked against Pwned Passwords using a five-character hash prefix. Existing logins still work. Configure the Supabase Auth project password policy separately for credentials changed outside this app.
 
+Owners can open **Manage Team → My account security** to enable authenticator codes. Store a protected backup of the setup key before verification. Once verified, the database requires a two-step session for that account. A password reset alone does not replace a lost authenticator. For recovery, a trusted project administrator must verify the account holder before removing a lost factor in Supabase.
+
+**My sessions** lists the owner's own sessions. **Sign out other devices** keeps the current one. The failed login warning counts recent attempts in this browser only. Clearing browser storage also clears this warning. Use the Supabase Auth logs for a project-wide investigation.
+
 ### Search performance
 
 Apply `supabase/migrations/20261215161450_search_indexes.sql` after 0014 for partial mobile numbers, addresses and past bills. Schedule index creation outside busy hours because it can block writes. The UI changes also work before the migration. Each search box keeps up to 16 results in memory for five seconds. Selecting a customer refreshes their balance from the database.
@@ -103,6 +107,45 @@ Apply `supabase/migrations/20261215161450_search_indexes.sql` after 0014 for par
 ### Verification
 
 Run `npm run check` for lint, Next.js route type generation, TypeScript, Vitest and a production build. Database tests use local PGlite. Run `npm audit` separately to check the locked dependencies against the npm registry.
+
+### Security rollout
+
+Apply the session controls migration before deploying the API changes. Changing a role or disabling or re-enabling a login invalidates earlier shop sessions. The person must sign in again, including on shared devices. Server checks run on protected requests. An open tab also checks when visible, after reconnection and once a minute while online. Previously displayed data on a disconnected device cannot be remotely erased. Lock the device when unattended.
+
+The app enforces the following per-account limits across devices. They are operational defaults for this shop. Successful requests also count. Supabase applies separate authentication limits.
+
+| Operation | Allowance |
+| --- | --- |
+| Password confirmations for team changes | 10 per 5 minutes |
+| Recording uploads | 20 per minute |
+| Transcriptions | 12 per minute |
+| Supplier file uploads | 36 files per minute |
+| Supplier scans | 24 files per minute |
+
+When a limit is reached, the API returns HTTP 429 with the wait time in seconds. Check actual usage before changing these defaults. Counters store the user ID, operation, window start and usage count. Normal bill saves and stock queries do not use these counters.
+
+The Dependabot configuration proposes weekly npm upgrades on GitHub after merging into the default branch. Review and test updates before merging. Configure repository security alerts separately.
+
+Apply the audited roles migration before deploying the role management route. Owner changes require password confirmation, a server-only database call and a successful audit entry in the same transaction.
+
+For a new project, verify that `NEXT_PUBLIC_SUPABASE_URL` and the server key point to the intended database. Run `node --env-file=.env --import tsx scripts/secure-storage.ts` after creating both private buckets. This configures and checks upload restrictions through the Storage API. Recordings and supplier documents have a 20 MiB limit per file. Supplier photos have a 6 MiB application limit after resizing. Existing files are preserved.
+
+The production content security policy allows the configured Supabase origin for API calls and private previews. Rebuild when changing that origin. Static Next.js pages use inline bootstrap scripts, so the policy still permits inline scripts and restricts external sources and event attributes.
+
+### Counter and reports
+
+- Open the app while online before using **New Bill → Quick counter**. Keep the signed-in tab open during an outage. The counter uses a stock snapshot for paid cash or UPI walk-ins at MRP. Pending receipts use browser storage on this device, scoped to the signed-in operator. Do not clear site data before synchronization. Reconnect with the same login. The server checks prices and stock before assigning a final bill number. Resolve any conflicts in the pending list before billing again.
+- In **Stock**, open the rack and barcode finder. Owners can assign codes, inspect movements and compare each supplier's latest recorded unit rate. A scanner that acts as a keyboard can enter the exact barcode and press Enter. Camera scanning requires a supported browser and camera permission.
+- Open an individual **Past Bill** to inspect gross profit and changes recorded after tracking was enabled. Missing historical costs use the current catalog cost as an estimate. These owner-only details are excluded from the customer printout.
+- In **Dashboard**, daily closing calculates cash differences from the opening and counted amounts entered for that session. Reorder suggestions use 30 days of sales. Age measures days since the last sale or item creation. In **Customers**, the actions menu prepares a WhatsApp reminder for a positive balance. Verify the amount before sending.
+
+### Daily database snapshots
+
+On hosted Supabase the scheduled job `verified-shop-backup` runs at 02:00 India time and keeps seven verified daily snapshots in `private.shop_archives`. Owners can see the latest verification in Manage Team. Only trusted database administrators can read archive contents. If the latest date is stale, check Supabase Cron run history. After resolving the error, run `select private.backup_shop();` as the database administrator. It skips an already verified day. Environments without pg_cron require a separate scheduler.
+
+Each run reads public and private application tables in one snapshot, restores the rows into temporary typed tables and compares all values and counts. The check does not exercise a production cutover. The snapshots do not contain Supabase Auth users, passwords, Storage objects or database roles. They share the project and cannot recover a lost project.
+
+For recovery, first preserve the current database. Use an isolated database with matching migrations, import the selected snapshot into an isolated staging schema, and rebuild the required rows with `jsonb_populate_recordset` using each table's type. Compare counts, invoice totals, stock movements and account balances. Reconcile Auth IDs, generated columns, identity sequences, foreign keys and trigger side effects before any approved production restore.
 
 ### Environment variables
 | Var | Where from |

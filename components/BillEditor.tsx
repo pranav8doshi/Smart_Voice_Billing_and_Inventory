@@ -9,6 +9,7 @@ import { QuickStock } from "./bill/QuickStock";
 import { DesktopBillView } from "./bill/DesktopBillView";
 import { CustomerSearchField } from "./bill/CustomerSearchField";
 import { DateField } from "./DateField";
+import { StockFinder } from "./StockFinder";
 import {
   GROUP_META, linePricing, patchDisc, patchPrice, patchRate, useBillEditor,
   type BillState, type EditorLine,
@@ -22,6 +23,7 @@ export function BillEditor({ sessionId }: { sessionId?: string }) {
   if (bill.session?.status === "discarded") return <p className="p-6">This recording was discarded.</p>;
   if (bill.loading) return <p className="p-6 text-center">Loading…</p>;
   return <>
+    {!grid && !bill.submitted && !bill.processing && <div className="flex justify-end px-4 pt-2 print:hidden"><StockFinder pick={item=>bill.pickItem(item,null)}/></div>}
     {grid ? <DesktopBillView bill={bill} /> : <MobileBillView bill={bill} />}
     {bill.isOwner && bill.stock && <QuickStock bill={bill} stock={bill.stock} />}
   </>;

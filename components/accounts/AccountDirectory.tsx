@@ -214,6 +214,10 @@ export function AccountDirectory({ kind }: { kind: Kind }) {
           {owner && <button onClick={() => history([menu.id])}>{supplier ? "Purchase" : "Billing"} history & statement</button>}
           {phone ? <>
             <a href={"tel:+91" + phone}>Call {phone}</a>
+            {!supplier && menu.balance>0 && !menu.archived && <a className="text-emerald-800" target="_blank" rel="noopener noreferrer"
+              href={"https://wa.me/91"+phone+"?text="+encodeURIComponent("Hello "+menu.name+", a reminder from Vinod Auto Parts. Your outstanding balance is "+rupees(menu.balance)+". Please arrange payment when convenient. If already paid, please share the payment details. Thank you.")}>
+              Prepare WhatsApp payment reminder · {rupees(menu.balance)}
+            </a>}
             <a href={"https://wa.me/91" + phone} target="_blank" rel="noopener noreferrer">WhatsApp</a>
           </> : <button onClick={() => setPanel({type:"edit",account:menu})}>Add mobile for calls and WhatsApp</button>}
           {owner && <button onClick={() => update(menu.archived ? "restore" : "archive",[menu.id])}>{menu.archived ? "Restore" : "Archive"}</button>}

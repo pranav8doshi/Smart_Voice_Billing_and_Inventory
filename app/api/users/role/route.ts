@@ -20,18 +20,17 @@ export async function POST(req: Request) {
 
     await confirmOwner(caller.id, body.password);
 
-    const { data: target } = await db.from("profiles").select("role, disabled, name").eq("user_id", body.user_id).maybeSingle();
-    if (!target) throw new HttpError(404, "User not found");
-    if (target.role === body.role) return Response.json({ ok: true, unchanged: true });
-    if (body.role === "owner" && target.disabled) throw new HttpError(400, "Enable this login before making them owner");
-
-    const { error: upErr } = await db.from("profiles").update({ role: body.role }).eq("user_id", body.user_id);
-    if (upErr) {
-      const msg = /at least one owner/i.test(upErr.message)
-        ? "The shop must always have at least one owner. Make someone else owner first."
-        : upErr.message;
-      throw new HttpError(400, msg);
+    const { data: changed, error } = await db.rpc("change_shop_role", {
+      actor: caller.id, target: body.user_id, requested: body.role,
+    });
+    if (error) {
+      if (error.code === "42501") throw new HttpError(403, "Owner access required.");
+      if (error.code === "P0002") throw new HttpError(404, "User not found.");
+      if (error.code === "22023") throw new HttpError(400, "Enable this login before making them owner.");
+      if (/at least one owner/i.test(error.message)) throw new HttpError(400, "Make someone else owner first.");
+      throw error;
     }
+    if (!changed) return Response.json({ ok: true, unchanged: true });
 
     // Keep auth app_metadata in step (informational; the profile row is what grants access).
     const { data: tu } = await db.auth.admin.getUserById(body.user_id);
@@ -40,9 +39,6 @@ export async function POST(req: Request) {
         app_metadata: { ...tu.user.app_metadata, shop_role: body.role },
       });
     }
-    await db.from("role_changes").insert({
-      user_id: body.user_id, old_role: target.role, new_role: body.role, changed_by: caller.id,
-    });
     return Response.json({ ok: true });
   });
 }

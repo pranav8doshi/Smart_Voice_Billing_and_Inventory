@@ -46,11 +46,7 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "archiver-node": {
-      "minimatch": "11.0.12"
-    },
-    "readdir-glob": {
-      "minimatch": "11.0.12"
-    }
+    "archiver-node": { "minimatch": "11.0.31" },
+    "readdir-glob": { "minimatch": "11.0.31" }
   }
 }

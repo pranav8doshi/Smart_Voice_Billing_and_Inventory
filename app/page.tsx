@@ -67,6 +67,7 @@ export default function HomePage() {
         </section>
       </div>
 
+      <button className="btn-secondary mt-4 w-full" onClick={()=>window.dispatchEvent(new Event("shop-counter"))}>Quick counter · Offline billing &amp; sync</button>
       {pending.length > 0 && (
         <section className="mt-6">
           <h2 className="section-title mb-2">Waiting for review</h2>

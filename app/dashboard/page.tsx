@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { OwnerOnly } from "@/components/Nav";
+import { ShopReports } from "@/components/ShopReports";
 import Link from "next/link";
 import { SalesCharts, StockHealth } from "@/components/DashboardCharts";
 import type { Insights } from "@/lib/dashboard";
@@ -61,6 +62,7 @@ function DashboardInner() {
   return (
     <div className="space-y-4 px-4 pb-6 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0 lg:px-6">
       <h1 className="page-title !px-0 lg:col-span-2">Dashboard</h1>
+      <ShopReports />
 
       <div className="grid grid-cols-2 gap-3 lg:col-span-2 xl:grid-cols-4">
         <Stat label="Today's sales" value={rupees(d.today.total)} sub={`${d.today.bills} bills`} />

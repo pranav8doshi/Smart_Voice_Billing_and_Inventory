@@ -74,11 +74,10 @@ export function StockGrid({ editable }: { editable: boolean }) {
   const valueOf = useCallback((r: GridRow, i: number) => edits.get(r.key)?.get(i) ?? toText(r.base[i]), [edits]);
   const isChanged = (r: GridRow, i: number) => valueOf(r, i) !== toText(r.base[i]);
   const rowChanged = useCallback(
-    (r: GridRow) => r.id === null || ALL_COLS.some((c) => valueOf(r, c.index) !== toText(r.base[c.index])),
-    [valueOf],
+    (r: GridRow) => r.id === null || (edits.has(r.key) && ALL_COLS.some((c) => valueOf(r, c.index) !== toText(r.base[c.index]))),
+    [edits, valueOf],
   );
-  const changedRows = rows.filter(rowChanged);
-  const unsaved = changedRows.length;
+  const unsaved = useMemo(() => rows.filter(rowChanged).length, [rows, rowChanged]);
 
   // Warn before leaving the page with unsaved changes.
   useEffect(() => {
@@ -234,20 +233,22 @@ export function StockGrid({ editable }: { editable: boolean }) {
 
   const issues = useMemo(() => partNumberIssues(items ?? []), [items]);
   const byId = useMemo(() => new Map(items?.map(item => [item.id, item])), [items]);
-  const terms = normalizeText(q).split(" ").filter(Boolean);
-  const visible = useMemo(() => rows.filter((r) => {
-    if (r.id === null) return true;
-    const qty = Number(toText(r.base[IDX.qty])) || 0;
-    const min = Number(toText(r.base[IDX.min_qty])) || 0;
-    if ((filter === "missing" || filter === "repeated") && !issues[filter].has(r.id)) return false;
-    if (filter === "out" && qty > 0) return false;
-    if (filter === "low" && !(qty > 0 && qty < min)) return false;
-    if (filter === "changed" && focusedRow !== r.key && !rowChanged(r)) return false;
-    if (terms.length === 0) return true;
-    const hay = `${r.id ?? ""} ${normalizeText(ALL_COLS.map((c) => toText(r.base[c.index])).join(" "))}`;
-    return terms.every((t) => hay.includes(t));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- terms derives from q
-  }), [rows, filter, q, rowChanged, focusedRow, issues]);
+  const searchText = useMemo(() => new Map(rows.map(r => [r.key,
+    `${r.id ?? ""} ${normalizeText(ALL_COLS.map(c => toText(r.base[c.index])).join(" "))}`
+  ])), [rows]);
+  const matches = useMemo(() => {
+    const terms = normalizeText(q).split(" ").filter(Boolean);
+    return rows.filter((r) => {
+      if (r.id === null) return true;
+      const qty = Number(toText(r.base[IDX.qty])) || 0;
+      const min = Number(toText(r.base[IDX.min_qty])) || 0;
+      if ((filter === "missing" || filter === "repeated") && !issues[filter].has(r.id)) return false;
+      if (filter === "out" && qty > 0) return false;
+      if (filter === "low" && !(qty > 0 && qty < min)) return false;
+      return terms.every(t => searchText.get(r.key)!.includes(t));
+    });
+  }, [rows, filter, q, issues, searchText]);
+  const visible = filter === "changed" ? matches.filter(r => focusedRow === r.key || rowChanged(r)) : matches;
   const shown = visible.slice(0, limit);
 
   /** Arrow keys move between cells. Leave modified horizontal arrows available for text selection. */

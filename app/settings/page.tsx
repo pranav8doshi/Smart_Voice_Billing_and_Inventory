@@ -4,11 +4,21 @@ import { dateTime, formatDate } from "@/lib/format";
 import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 import { OwnerOnly } from "@/components/Nav";
+import { AccountSecurity } from "@/components/AccountSecurity";
 import { useAuth } from "@/components/AuthProvider";
 import { apiFetch } from "@/lib/supabase/browser";
 
 type User = { user_id: string; name: string; role: "owner" | "staff"; disabled: boolean; email: string; last_sign_in_at: string | null };
 type RoleChange = { who: string; by: string; from: string; to: string; at: string };
+
+const uncertainSave = "Could not confirm the change. Check your connection and refresh the team list before trying again.";
+
+async function saveTeamChange(path: string, method: string, body: object) {
+  const res = await apiFetch(path, { method, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+  const result = await res.json();
+  if (!res.ok) return result.error || uncertainSave;
+  return result.ok === true || result.id ? null : uncertainSave;
+}
 
 export default function SettingsPage() {
   return (
@@ -16,6 +26,7 @@ export default function SettingsPage() {
       <div className="space-y-4 px-4 pb-6">
         <h1 className="page-title !px-0">Manage Team</h1>
         <Users />
+        <AccountSecurity />
       </div>
     </OwnerOnly>
   );
@@ -29,16 +40,25 @@ function Users() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
 
   useEffect(() => {
     let alive = true;
-    apiFetch("/api/users")
-      .then((res) => (res.ok ? res.json() : { users: [], history: [] }))
+    apiFetch("/api/users", { signal: AbortSignal.timeout(30000) })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Team unavailable");
+        return res.json();
+      })
       .then((body) => {
         if (!alive) return;
+        if (!Array.isArray(body.users)) throw new Error("Invalid team list");
+        setLoadFailed(false);
         setUsers(body.users);
         setHistory(body.history ?? []);
+      })
+      .catch(() => {
+        if (alive) setLoadFailed(true);
       });
     return () => {
       alive = false;
@@ -54,10 +74,14 @@ function Users() {
     setBusy(true);
     setMsg(null);
     setForm({ ...form, password: "", currentPassword: "" });
-    const res = await apiFetch("/api/users", { method: "POST", body: JSON.stringify(form) });
-    const body = await res.json();
-    setBusy(false);
-    if (!res.ok) return setMsg({ ok: false, text: body.error ?? "Failed" });
+    try {
+      const error = await saveTeamChange("/api/users", "POST", form);
+      if (error) return setMsg({ ok: false, text: error });
+    } catch {
+      return setMsg({ ok: false, text: uncertainSave });
+    } finally {
+      setBusy(false);
+    }
     setMsg({ ok: true, text: `Staff login ready for ${form.email}. They can log in now.` });
     setForm({ name: "", email: "", password: "", currentPassword: "" });
     setReload((n) => n + 1);
@@ -73,7 +97,10 @@ function Users() {
           <b>Owners</b> can do everything. <b>Staff</b> record and make bills and can see available stock, but cannot
           change prices or stock, or see the Dashboard.
         </p>
-        {!users ? <p className="text-sm text-slate-500">Loading…</p> : (
+        {loadFailed ? <div role="alert" className="text-sm text-red-700">
+          Could not load the team. Check your connection.{" "}
+          <button className="underline" onClick={() => { setUsers(null); setLoadFailed(false); setReload(n => n + 1); }}>Retry</button>
+        </div> : !users ? <p className="text-sm text-slate-500">Loading…</p> : (
           <ul className="divide-y divide-slate-100 text-sm">
             {users.map((u) => (
               <li key={u.user_id} className="flex items-center justify-between gap-2 py-2">
@@ -94,7 +121,7 @@ function Users() {
             ))}
           </ul>
         )}
-        {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</p>}
+        {msg && <p role="status" className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</p>}
         <form onSubmit={add} className="space-y-2 border-t border-slate-100 pt-3">
           <h3 className="text-sm font-semibold">Add staff</h3>
           <input className="input" placeholder="Name" maxLength={60} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -147,12 +174,17 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
     setMyPassword("");
     setPassword("");
     const confirmation = path === "/api/users/role" ? {} : { currentPassword: myPassword };
-    const res = await apiFetch(path, { method, body: JSON.stringify({ user_id: user.user_id, ...confirmation, ...body }) });
-    const out = await res.json().catch(() => ({}));
-    setBusy(false);
-    if (!res.ok) {
-      setErr(out.error ?? "Failed");
+    try {
+      const error = await saveTeamChange(path, method, { user_id: user.user_id, ...confirmation, ...body });
+      if (error) {
+        setErr(error);
+        return false;
+      }
+    } catch {
+      setErr(uncertainSave);
       return false;
+    } finally {
+      setBusy(false);
     }
     onSaved(doneText);
     return true;
@@ -207,6 +239,7 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
                 {confirmRole === "owner"
                   ? <>Make <b>{user.name}</b> an <b>owner</b>? They will be able to change prices and stock, see the Dashboard and manage logins. You stay an owner.</>
                   : <>Remove owner rights from <b>{user.name}</b>{isMe ? " (yourself)" : ""}? They become staff.</>}
+                {" "}This account must sign in again on all devices after the change.
               </p>
               <div className="flex gap-2">
                 <button className="btn-secondary flex-1" onClick={() => { setConfirmRole(null); setMyPassword(""); setErr(null); }}>Back</button>
@@ -244,7 +277,7 @@ function EditUser({ user, isMe, isLastOwner, onClose, onSaved }: {
             </button>
           )
         )}
-        {err && <p className="text-sm text-red-700">{err}</p>}
+        {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
         {user.role === "staff" && <p className="text-xs text-slate-500">Disabled staff keep their past bills in history.</p>}
       </div>
     </div>

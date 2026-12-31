@@ -7,6 +7,15 @@ import type { ItemInfo } from "@/components/ItemSearch";
 
 const ITEMS_KEY = "shop.recentItems";
 const SEARCH_KEY = "shop.recentSearches";
+
+export function clearRecentItems() {
+  try {
+    localStorage.removeItem(ITEMS_KEY);
+    localStorage.removeItem(SEARCH_KEY);
+  } catch {
+    // A blocked storage API should never prevent logout.
+  }
+}
 const MAX_ITEMS = 15;
 const MAX_SEARCHES = 10;
 const COLS = "id, brand, description, vehicle_models, part_number, mrp, qty, min_qty";
